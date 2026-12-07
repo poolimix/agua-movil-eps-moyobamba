@@ -760,4 +760,25 @@
   .stats-grid {
     grid-template-columns: 1fr !important;
   }
+
+  .module-header h1 {
+    font-size: 18px !important;
+  }
+
+  .module-actions button,
+  .module-actions a {
+    font-size: 12px !important;
+    padding: 7px 10px !important;
+  }
+}
+
+.module-container,
+.table-card {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.table-card {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }

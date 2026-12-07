@@ -253,13 +253,11 @@ export default function UsuariosPage() {
         {/* Encabezado */}
         <div className="module-header">
           <div>
-            <h1 className="module-title">👥 Gestión de Usuarios y Permisos del Sistema</h1>
-            <p className="module-subtitle">
-              Configuración y control de acceso por roles (Super Admin, Supervisores, Conductores y Gestores de Entrega)
-            </p>
+            <h1 className="module-title">👥 Usuarios</h1>
+            <p className="module-subtitle">Roles y accesos del sistema</p>
           </div>
           <button className="btn-primary" onClick={handleOpenCreateModal} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <span>➕</span> Crear Nuevo Usuario
+            <span>➕</span> Nuevo Usuario
           </button>
         </div>
 

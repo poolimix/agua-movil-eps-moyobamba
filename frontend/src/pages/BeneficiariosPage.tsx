@@ -447,8 +447,8 @@ export default function BeneficiariosPage() {
     <Layout>
       <div className="module-header">
         <div>
-          <h1>Padrón de Beneficiarios - EPS Moyobamba</h1>
-          <p>Gestión integral, sectores/AA.HH., carnets QR y dotación oficial (50 Lts/habitante)</p>
+          <h1>Beneficiarios</h1>
+          <p>Padrón por sectores y carnets QR ({dotacionDiariaActual} L/hab/día)</p>
         </div>
         <div className="module-actions">
           <button
@@ -466,7 +466,7 @@ export default function BeneficiariosPage() {
               fontWeight: 700,
             }}
           >
-            📥 Importar Padrón Excel
+            📥 Importar
           </button>
           <a
             href={exportUrl}
@@ -483,12 +483,12 @@ export default function BeneficiariosPage() {
               borderColor: '#bbf7d0',
               fontWeight: 700,
             }}
-            title={selectedSector ? `Descargar Padrón Oficial filtrado por sector "${selectedSector}"` : 'Descargar Padrón Oficial Catastral (ANEXO 1) en Excel'}
+            title={selectedSector ? `Exportar sector "${selectedSector}"` : 'Exportar Excel'}
           >
-            📊 Exportar Excel {selectedSector ? `(${filtered.length})` : ''}
+            📊 Excel {selectedSector ? `(${filtered.length})` : ''}
           </a>
           <button className="btn-secondary" onClick={() => setSectoresModalOpen(true)}>
-            📍 Gestionar Sectores ({sectores.length})
+            📍 Sectores ({sectores.length})
           </button>
           <button 
             className="btn-secondary" 
@@ -502,12 +502,12 @@ export default function BeneficiariosPage() {
               alignItems: 'center', 
               gap: 6 
             }}
-            title="Configurar Dotación Diaria por Persona y Días de Entrega"
+            title="Configurar dotación"
           >
-            ⚙️ Dotación: {dotacionDiariaActual} L/hab ({dotacionDiariaActual * diasSemanaActual} L/sem)
+            ⚙️ {dotacionDiariaActual} L/hab
           </button>
           <button className="btn-primary" onClick={handleOpenCreateModal}>
-            ➕ Nuevo Beneficiario
+            ➕ Nuevo
           </button>
         </div>
       </div>

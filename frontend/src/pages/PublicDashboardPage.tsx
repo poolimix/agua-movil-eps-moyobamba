@@ -271,14 +271,14 @@ export default function PublicDashboardPage() {
             <div className="public-logo-badge">🚰</div>
             <div className="public-brand-text">
               <h1 className="public-brand-title">
-                Portal de Transparencia y Monitoreo en Vivo
+                Monitoreo en Vivo
                 <span className="live-indicator-chip">
                   <span className="live-pulse-dot"></span>
                   EN VIVO
                 </span>
               </h1>
               <p className="public-brand-subtitle">
-                EPS MOYOBAMBA S.A. • CONVENIO N° 023-2026/VIVIENDA/VMCS/PNSU/DE
+                EPS MOYOBAMBA • CONVENIO PNSU 023-2026
               </p>
             </div>
           </div>
@@ -288,34 +288,34 @@ export default function PublicDashboardPage() {
               type="button"
               className="btn-public-action btn-public-share"
               onClick={handleCopyLink}
-              title="Copiar link para compartir con directivos o fiscalizadores"
+              title="Copiar enlace"
             >
-              📋 Copiar Enlace
+              📋 Enlace
             </button>
 
             <button
               type="button"
               className="btn-public-action"
               onClick={() => window.print()}
-              title="Imprimir resumen o guardar como PDF"
+              title="Imprimir PDF"
             >
-              🖨️ Imprimir PDF
+              🖨️ PDF
             </button>
 
             <button
               type="button"
               className="btn-public-action"
               onClick={toggleFullscreen}
-              title="Alternar pantalla completa (ideal para TVs o salas de control)"
+              title="Pantalla completa"
             >
-              {isFullscreen ? '🗗 Salir' : '⛶ Pantalla Completa'}
+              {isFullscreen ? '🗗 Salir' : '⛶ Pantalla'}
             </button>
 
             <button
               type="button"
               className={`btn-public-action ${loading ? 'loading' : ''}`}
               onClick={() => fetchStats(true)}
-              title="Actualizar datos en tiempo real"
+              title="Actualizar"
             >
               🔄 Actualizar
             </button>
@@ -325,18 +325,17 @@ export default function PublicDashboardPage() {
 
       {/* 2. BODY CONTENT */}
       <main className="public-dash-body">
-        {/* BANNER INSTITUCIONAL DE TRANSPARENCIA */}
+        {/* BANNER INSTITUCIONAL */}
         <section className="public-inst-banner">
           <div className="inst-banner-left">
-            <h2>Supervisión y Fiscalización de Distribución Gratuita de Agua Potable</h2>
+            <h2>Distribución Gratuita de Agua Potable</h2>
             <p>
-              Seguimiento oficial de la ejecución presupuestal, padrón de beneficiarios, rutas de cisternas y control sanitario de cloración.
+              Presupuesto, entregas por sector y control sanitario en tiempo real.
             </p>
             <div className="inst-badges-row">
-              <span className="inst-badge-pill pill-pnsu">🏛️ Ministerio de Vivienda — PNSU</span>
-              <span className="inst-badge-pill pill-convenio">📑 Convenio N° 023-2026</span>
-              <span className="inst-badge-pill pill-fuente">📍 PTAP San Mateo (Sector 2)</span>
-              <span className="inst-badge-pill pill-convenio">🚛 Cisterna CAT-849 (15,000 L)</span>
+              <span className="inst-badge-pill pill-pnsu">🏛️ PNSU</span>
+              <span className="inst-badge-pill pill-convenio">📑 Convenio 023-2026</span>
+              <span className="inst-badge-pill pill-fuente">📍 PTAP San Mateo</span>
             </div>
           </div>
 
@@ -517,8 +516,8 @@ export default function PublicDashboardPage() {
           <div className="chart-panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">📊 Tendencia de Despacho (Litros vs. Viajes)</h2>
-                <p className="panel-subtitle">Volumen fiscalizado diario y efectividad operativa</p>
+                <h2 className="panel-title">📊 Tendencia de Despacho</h2>
+                <p className="panel-subtitle">Litros diarios y viajes</p>
               </div>
             </div>
             <VolumeTripsTrendChart data={tendenciaSaneada} />
@@ -527,11 +526,11 @@ export default function PublicDashboardPage() {
           <div className="chart-panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">🧪 Monitoreo Sanitario: Cloro Residual (D.S. 031-2010-SA)</h2>
-                <p className="panel-subtitle">Verificación de desinfección en surtidor y punto de entrega (≥ 0.5 mg/L)</p>
+                <h2 className="panel-title">🧪 Cloro Residual</h2>
+                <p className="panel-subtitle">Control sanitario (0.5 - 2.0 ppm)</p>
               </div>
               <div className="sanitary-norm-tag">
-                <span>Rango Seguro: 0.5 - 2.0 ppm</span>
+                <span>0.5 - 2.0 ppm</span>
               </div>
             </div>
             <SanitaryControlRunChart

@@ -268,12 +268,12 @@ export default function MetasPage() {
     <Layout>
       <div className="module-header">
         <div>
-          <h1>Metas Semanales y Control de Cumplimiento</h1>
-          <p>Supervisión de dotación asignada por sector, frecuencia de reparto y avance en tiempo real</p>
+          <h1>Metas Semanales</h1>
+          <p>Avance de dotación por sector</p>
         </div>
         <div className="module-actions">
           <button className="btn-secondary" onClick={fetchMetas}>
-            🔄 Actualizar Datos
+            🔄 Actualizar
           </button>
         </div>
       </div>

@@ -422,19 +422,14 @@ export default function CalidadPage() {
     <Layout>
       <div className="module-container">
         {/* Header con Badge Normativo y Acción */}
-        <div className="module-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+        <div className="module-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#eff6ff', color: '#1d4ed8', border: '1px solid #dbeafe', padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, marginBottom: 6 }}>
-              <span>🛡️ D.S. 031-2010-SA</span>
-              <span>•</span>
-              <span>FISCALIZACIÓN SANITARIA EPS MOYOBAMBA</span>
-            </div>
-            <h1 className="module-title" style={{ margin: 0 }}>🧪 Control de Calidad del Agua (Cloro y Turbiedad)</h1>
-            <p className="module-subtitle" style={{ margin: '4px 0 0' }}>
-              Monitoreo organoléptico y fisicoquímico fehaciente en surtidor, ruta y punto de entrega
+            <h1 className="module-title" style={{ margin: 0 }}>🧪 Cloro y Turbidez</h1>
+            <p className="module-subtitle" style={{ margin: '2px 0 0' }}>
+              Control sanitario D.S. 031-2010-SA
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="module-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button 
               type="button" 
               className="btn-secondary"
@@ -448,15 +443,15 @@ export default function CalidadPage() {
                 color: '#334155',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 8,
-                padding: '10px 16px',
+                gap: 6,
+                padding: '8px 12px',
                 borderRadius: 10,
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: 700
               }}
-              title="Configurar Límite Máximo Permisible (LMP) de Turbiedad y Cloro Residual"
+              title="Configurar límites (Turbiedad y Cloro)"
             >
-              <span>⚙️ Parámetros Normativos (Turbiedad ≤ {configCalidad.turbiedad_max_ntu} NTU)</span>
+              <span>⚙️ Límites (≤{configCalidad.turbiedad_max_ntu} NTU)</span>
             </button>
             <input
               ref={excelInputRef}
@@ -475,15 +470,15 @@ export default function CalidadPage() {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                padding: '10px 14px',
+                padding: '8px 12px',
                 borderRadius: 10,
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: 700,
                 textDecoration: 'none',
               }}
-              title="Descargar formato Excel oficial de Cloro Residual y Turbidez para llenar múltiples fechas"
+              title="Descargar plantilla Excel"
             >
-              <span>📄 Plantilla Excel</span>
+              <span>📄 Plantilla</span>
             </a>
             <button
               type="button"
@@ -496,16 +491,16 @@ export default function CalidadPage() {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                padding: '10px 14px',
+                padding: '8px 12px',
                 borderRadius: 10,
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: 700,
                 cursor: importingExcel ? 'wait' : 'pointer',
                 opacity: importingExcel ? 0.7 : 1,
               }}
-              title="Subir archivo Excel lleno con datos de Cloro Residual y Turbidez de varias fechas"
+              title="Importar Excel de Cloro y Turbidez"
             >
-              <span>{importingExcel ? '⏳ Importando...' : '📥 Importar Excel'}</span>
+              <span>{importingExcel ? '⏳ Subiendo...' : '📥 Importar'}</span>
             </button>
             <button
               type="button"
@@ -519,25 +514,24 @@ export default function CalidadPage() {
                 border: 'none',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 8,
-                padding: '10px 16px',
+                gap: 6,
+                padding: '8px 12px',
                 borderRadius: 10,
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: 700,
                 cursor: 'pointer',
               }}
-              title="Subir o actualizar formatos diarios de Cloro Residual y Turbidez desde fechas anteriores hasta hoy"
+              title="Planilla diaria por fecha"
             >
-              <span>📋 Planilla Cloro y Turbidez (Fechas)</span>
+              <span>📋 Planilla</span>
             </button>
             <button 
               type="button" 
               className="btn-primary"
               onClick={() => handleOpenModal()}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 700 }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, fontSize: 12.5, fontWeight: 700 }}
             >
-              <span style={{ fontSize: 16 }}>➕</span>
-              <span>Registrar Ensayo Sanitario</span>
+              <span>➕ Nuevo</span>
             </button>
           </div>
         </div>

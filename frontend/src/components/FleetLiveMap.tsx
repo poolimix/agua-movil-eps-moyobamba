@@ -321,9 +321,9 @@ export default function FleetLiveMap({
             🛰️
           </div>
           <div>
-            <h2 className="fleet-map-title">Monitoreo Satelital de Flota en Vivo</h2>
+            <h2 className="fleet-map-title">Mapa de Flota GPS</h2>
             <p className="fleet-map-subtitle">
-              Posición GPS y telemetría en tiempo real de cisternas de distribución en Moyobamba
+              Ubicación de cisternas en vivo
             </p>
           </div>
         </div>

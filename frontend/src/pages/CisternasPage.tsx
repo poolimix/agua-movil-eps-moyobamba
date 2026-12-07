@@ -238,12 +238,12 @@ export default function CisternasPage() {
     <Layout>
       <div className="module-header">
         <div>
-          <h1>Flota de Camiones Cisterna</h1>
-          <p>Control de vehículos, capacidades de carga en m³, choferes habituales y mantenimiento - EPS Moyobamba</p>
+          <h1>Cisternas</h1>
+          <p>Flota, capacidad y GPS</p>
         </div>
         <div className="module-actions">
           <button className="btn-primary" onClick={() => handleOpenModal()}>
-            ➕ Nueva Cisterna
+            ➕ Nueva
           </button>
         </div>
       </div>

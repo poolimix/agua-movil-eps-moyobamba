@@ -509,13 +509,13 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
         marginBottom: 16
       }}>
         {/* Selector de Vistas */}
-        <div style={{ display: 'flex', gap: 6, background: '#f1f5f9', padding: 4, borderRadius: 8 }}>
+        <div style={{ display: 'flex', gap: 6, background: '#f1f5f9', padding: 4, borderRadius: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
             onClick={() => setSubTab('meses')}
             style={{
-              padding: '6px 14px',
-              fontSize: 12.5,
+              padding: '6px 12px',
+              fontSize: 12,
               fontWeight: 700,
               borderRadius: 6,
               border: 'none',
@@ -525,15 +525,15 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
               boxShadow: subTab === 'meses' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
             }}
           >
-            📅 Cronograma Mensual ({resumen.meses.length} meses)
+            📅 Mensual ({resumen.meses.length})
           </button>
 
           <button
             type="button"
             onClick={() => setSubTab('partidas')}
             style={{
-              padding: '6px 14px',
-              fontSize: 12.5,
+              padding: '6px 12px',
+              fontSize: 12,
               fontWeight: 700,
               borderRadius: 6,
               border: 'none',
@@ -543,15 +543,15 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
               boxShadow: subTab === 'partidas' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
             }}
           >
-            🏷️ Partidas de Gasto ({resumen.partidas.length} rubros)
+            🏷️ Partidas ({resumen.partidas.length})
           </button>
 
           <button
             type="button"
             onClick={() => setSubTab('volumenes')}
             style={{
-              padding: '6px 14px',
-              fontSize: 12.5,
+              padding: '6px 12px',
+              fontSize: 12,
               fontWeight: 700,
               borderRadius: 6,
               border: 'none',
@@ -561,15 +561,15 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
               boxShadow: subTab === 'volumenes' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
             }}
           >
-            💧 Volúmenes y Población
+            💧 Volúmenes
           </button>
 
           <button
             type="button"
             onClick={() => setSubTab('convenio')}
             style={{
-              padding: '6px 14px',
-              fontSize: 12.5,
+              padding: '6px 12px',
+              fontSize: 12,
               fontWeight: 700,
               borderRadius: 6,
               border: 'none',
@@ -579,7 +579,7 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
               boxShadow: subTab === 'convenio' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
             }}
           >
-            ⚙️ Datos del Convenio
+            ⚙️ Convenio
           </button>
         </div>
 
@@ -593,9 +593,9 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
                 background: '#0284c7',
                 color: '#ffffff',
                 border: 'none',
-                padding: '7px 14px',
+                padding: '7px 12px',
                 borderRadius: 8,
-                fontSize: 12.5,
+                fontSize: 12,
                 fontWeight: 700,
                 cursor: 'pointer',
                 display: 'inline-flex',
@@ -603,7 +603,7 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
                 gap: 6
               }}
             >
-              ➕ Registrar / Asignar Mes
+              ➕ Nuevo Mes
             </button>
           )}
           {subTab === 'partidas' && (
@@ -614,9 +614,9 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
                 background: '#0284c7',
                 color: '#ffffff',
                 border: 'none',
-                padding: '7px 14px',
+                padding: '7px 12px',
                 borderRadius: 8,
-                fontSize: 12.5,
+                fontSize: 12,
                 fontWeight: 700,
                 cursor: 'pointer',
                 display: 'inline-flex',
@@ -624,7 +624,7 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
                 gap: 6
               }}
             >
-              ➕ Nueva Partida de Gasto
+              ➕ Nueva Partida
             </button>
           )}
 
@@ -656,7 +656,7 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
               opacity: importingMatriz ? 0.7 : 1,
             }}
           >
-            {importingMatriz ? '⏳ Importando...' : '📥 Importar Matriz (.xlsx)'}
+            {importingMatriz ? '⏳ Subiendo...' : '📥 Importar (.xlsx)'}
           </button>
 
           <button
@@ -667,14 +667,14 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
               background: '#f8fafc',
               color: '#475569',
               border: '1px solid #cbd5e1',
-              padding: '7px 12px',
+              padding: '7px 10px',
               borderRadius: 8,
               fontSize: 12,
               fontWeight: 600,
               cursor: 'pointer'
             }}
           >
-            🔄 Restablecer PNSU
+            🔄 Restablecer
           </button>
         </div>
       </div>

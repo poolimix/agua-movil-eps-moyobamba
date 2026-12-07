@@ -259,12 +259,9 @@ export default function DashboardPage() {
           <div className="dash-header-left">
             <div className="dash-badge-live">
               <span className="live-dot"></span>
-              <span className="live-text">SISTEMA EN LÍNEA • MONITOREO EN TIEMPO REAL</span>
+              <span className="live-text">EN VIVO • EPS MOYOBAMBA</span>
             </div>
-            <h1 className="dash-title">Dashboard de Control Operativo y Sanitario</h1>
-            <p className="dash-subtitle">
-              Supervisión de distribución de agua potable en cisternas, calidad fisicoquímica y padrón PUB — <strong>EPS Moyobamba S.A.</strong>
-            </p>
+            <h1 className="dash-title">Dashboard</h1>
 
             {/* Quick Actions (Auto-refresh & Actualizar) */}
             <div className="dash-header-subactions">
@@ -275,7 +272,7 @@ export default function DashboardPage() {
                   onChange={(e) => setAutoRefresh(e.target.checked)} 
                 />
                 <span className="switch-slider"></span>
-                <span className="switch-text">Auto (15s)</span>
+                <span className="switch-text">Auto</span>
               </label>
 
               <button 
@@ -293,13 +290,13 @@ export default function DashboardPage() {
                 onClick={() => {
                   const url = `${window.location.origin}/publico`;
                   navigator.clipboard.writeText(url).then(() => {
-                    alert('¡Enlace del Dashboard Público copiado al portapapeles!\n\nPuede compartirlo libremente para que cualquier persona revise avances de entrega y presupuesto en vivo:\n' + url);
+                    alert('Enlace público copiado:\n' + url);
                   });
                 }}
-                title="Copiar link público para compartir con supervisores o el ministerio (no requiere usuario ni contraseña)"
+                title="Copiar link público"
                 style={{ background: '#0284c7', color: '#ffffff', borderColor: '#38bdf8', fontWeight: 700 }}
               >
-                <span>📋 Copiar Link Público</span>
+                <span>📋 Link Público</span>
               </button>
 
               <a
@@ -307,14 +304,14 @@ export default function DashboardPage() {
                 target="_blank"
                 rel="noopener noreferrer"
                 className="refresh-action-btn"
-                title="Abrir vista pública en nueva pestaña"
+                title="Abrir vista pública"
                 style={{ textDecoration: 'none', background: '#f8fafc', color: '#0369a1', borderColor: '#bae6fd', fontWeight: 600 }}
               >
-                <span>🌐 Ver como Público</span>
+                <span>🌐 Público</span>
               </a>
 
               <span className="last-sync-time-inline">
-                Última sincronización: <strong>{lastUpdated.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</strong>
+                <strong>{lastUpdated.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</strong>
               </span>
             </div>
           </div>
@@ -498,27 +495,27 @@ export default function DashboardPage() {
 
         {/* ROW OF MAIN CHARTS */}
         <div className="charts-main-grid">
-          {/* CHART 1: TENDENCIA TEMPORAL (COMBO BARRA + LINEA CON DOBLE EJE Y RATIO EFICIENCIA) */}
+          {/* CHART 1: TENDENCIA TEMPORAL */}
           <div className="chart-panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">📊 Tendencia de Reparto de Agua (Litros vs. Viajes)</h2>
-                <p className="panel-subtitle">Doble eje: Volumen fiscalizado (barras) vs. Despachos realizados (línea) y ratio de eficiencia</p>
+                <h2 className="panel-title">📊 Tendencia de Reparto</h2>
+                <p className="panel-subtitle">Litros entregados vs. viajes</p>
               </div>
             </div>
 
             <VolumeTripsTrendChart data={tendenciaSaneada} />
           </div>
 
-          {/* CHART 2: CONTROL SANITARIO DE CLORACIÓN Y TURBIEDAD (RUN CHART D.S. 031-2010-SA) */}
+          {/* CHART 2: CONTROL SANITARIO */}
           <div className="chart-panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">🧪 Fiscalización Sanitaria: Cloro Residual (D.S. 031-2010-SA)</h2>
-                <p className="panel-subtitle">Carta de control estadístico con franja segura (0.50 - 2.00 ppm) y alertas de riesgo</p>
+                <h2 className="panel-title">🧪 Cloro Residual</h2>
+                <p className="panel-subtitle">Control sanitario (0.5 - 2.0 ppm)</p>
               </div>
               <div className="sanitary-norm-tag">
-                <span>Rango Seguro: 0.5 - 2.0 ppm</span>
+                <span>0.5 - 2.0 ppm</span>
               </div>
             </div>
 

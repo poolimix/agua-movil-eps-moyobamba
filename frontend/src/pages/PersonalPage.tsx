@@ -187,12 +187,12 @@ export default function PersonalPage() {
     <Layout>
       <div className="module-header">
         <div>
-          <h1>Conductores y Personal Operativo</h1>
-          <p>Administración de cuadrillas, licencias de conducir y vinculación de cuentas - EPS Moyobamba</p>
+          <h1>Personal Operativo</h1>
+          <p>Conductores, gestores y licencias</p>
         </div>
         <div className="module-actions">
           <button className="btn-primary" onClick={() => handleOpenModal()}>
-            ➕ Nuevo Personal
+            ➕ Nuevo
           </button>
         </div>
       </div>

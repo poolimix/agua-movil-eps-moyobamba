@@ -662,8 +662,8 @@ export default function ProgramacionesPage() {
     <Layout>
       <div className="module-header">
         <div>
-          <h1>Programaciones y Logística de Cisternas</h1>
-          <p>Rutas multi-sector, asignación automática de chofer habitual, cálculo de viajes y vales multicanal</p>
+          <h1>Programaciones</h1>
+          <p>Rutas, cisternas y personal asignado</p>
         </div>
         <div className="module-actions" style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           {/* TOGGLE VISTA PLANILLA VS VISTA CALENDARIO */}

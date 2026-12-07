@@ -174,23 +174,21 @@ export default function AnalyticsMetasYProyecciones({
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 16 }}>
           <div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(8px)', padding: '4px 12px', borderRadius: 999, fontSize: 11.5, fontWeight: 700, letterSpacing: 0.5, marginBottom: 8 }}>
-              <span>🎯 METAS Y PROYECCIONES OPERATIVAS</span>
-              <span>•</span>
-              <span>CONVENIO PNSU N° 023-2026/VIVIENDA</span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(8px)', padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, letterSpacing: 0.4, marginBottom: 8 }}>
+              <span>🎯 CONVENIO PNSU 023-2026</span>
             </div>
-            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 900, color: '#ffffff' }}>
-              Objetivo Global de Distribución y Abastecimiento Gratuito
+            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: '#ffffff' }}>
+              Objetivo Global de Distribución
             </h2>
-            <p style={{ margin: '4px 0 0', fontSize: 13, color: '#cbd5e1' }}>
-              Meta reglamentaria: <strong>{objetivoGlobal?.dotacion_diaria_litros ?? 50} L/hab/día</strong> ({(objetivoGlobal?.dotacion_diaria_litros ?? 50) * (objetivoGlobal?.dias_entrega_semanal ?? 7)} L/semana por vale de {objetivoGlobal?.dias_entrega_semanal ?? 7} días) • Total Presupuestado: <strong>S/. {presupuestoActual.total_programado.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#cbd5e1' }}>
+              <strong>{objetivoGlobal?.dotacion_diaria_litros ?? 50} L/hab/día</strong> • Presupuesto: <strong>S/. {presupuestoActual.total_programado.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
             </p>
           </div>
 
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 12, color: '#93c5fd', fontWeight: 700, textTransform: 'uppercase' }}>Avance Acumulado del Convenio</div>
-            <div style={{ fontSize: 36, fontWeight: 900, color: '#38bdf8', lineHeight: 1 }}>{avanceGlobalPct}%</div>
-            <div style={{ fontSize: 12, color: '#cbd5e1' }}>{entregadoGlobalM3.toLocaleString()} m³ de {metaGlobalM3.toLocaleString()} m³ meta</div>
+            <div style={{ fontSize: 11, color: '#93c5fd', fontWeight: 700, textTransform: 'uppercase' }}>Avance</div>
+            <div style={{ fontSize: 34, fontWeight: 900, color: '#38bdf8', lineHeight: 1 }}>{avanceGlobalPct}%</div>
+            <div style={{ fontSize: 12, color: '#cbd5e1' }}>{entregadoGlobalM3.toLocaleString()} / {metaGlobalM3.toLocaleString()} m³</div>
           </div>
         </div>
 
@@ -226,27 +224,21 @@ export default function AnalyticsMetasYProyecciones({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 20 }}>💰</span>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 900, color: '#0f172a' }}>
-                Ejecución Presupuestal Oficial (Convenio PNSU - EPS Moyobamba)
+              <span style={{ fontSize: 18 }}>💰</span>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900, color: '#0f172a' }}>
+                Ejecución Presupuestal (S/.)
               </h3>
             </div>
-            <p style={{ margin: '3px 0 0', fontSize: 12.5, color: '#64748b' }}>
-              Seguimiento financiero mensual en Soles: Programado vs. Comprometido vs. Girado / Devengado
-            </p>
           </div>
 
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <span style={{ fontSize: 11, fontWeight: 800, background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', padding: '4px 12px', borderRadius: 20 }}>
-              Convenio N° 023-2026/VIVIENDA/VMCS/PNSU/DE
-            </span>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <a
-              href="/informes"
+              href="/presupuesto"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                padding: '5px 12px',
+                padding: '6px 12px',
                 background: '#0284c7',
                 color: '#ffffff',
                 borderRadius: 8,
@@ -256,7 +248,7 @@ export default function AnalyticsMetasYProyecciones({
                 boxShadow: '0 2px 4px rgba(2, 132, 199, 0.25)'
               }}
             >
-              💼 Gestionar Presupuesto (CRUD)
+              💼 Gestionar
             </a>
           </div>
         </div>
@@ -422,10 +414,10 @@ export default function AnalyticsMetasYProyecciones({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
             <div>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
-                📊 Entregas Realizadas por Sectores / AA.HH.
+                📊 Entregas por Sector
               </h3>
-              <p style={{ margin: '3px 0 0', fontSize: 12, color: '#64748b' }}>
-                Comparativa de volumen entregado (m³) vs Meta de abastecimiento
+              <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
+                Entregado vs. Meta (m³)
               </p>
             </div>
 

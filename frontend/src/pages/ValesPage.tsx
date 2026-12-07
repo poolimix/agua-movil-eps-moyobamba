@@ -278,8 +278,8 @@ export default function ValesPage() {
         {/* Header */}
         <div className="module-header">
           <div>
-            <h1 className="module-title">🎟️ Gestión y Emisión de Vales de Consumo</h1>
-            <p className="module-subtitle">Control de vales físicos y digitales con número de serie único y cálculo automático de dotación (PNSU)</p>
+            <h1 className="module-title">🎟️ Vales de Consumo</h1>
+            <p className="module-subtitle">Emisión e impresión de vales por sector</p>
           </div>
         </div>
 
