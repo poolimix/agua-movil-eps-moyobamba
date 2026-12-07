@@ -37,9 +37,11 @@ export interface ResumenPresupuesto {
   anio: number;
   total_programado: number;
   total_comprometido: number;
+  total_devengado?: number;
   total_girado: number;
   saldo_por_ejecutar: number;
   pct_comprometido: number;
+  pct_devengado?: number;
   pct_girado: number;
   meses: MesPresupuestoRow[];
   partidas: PartidaPresupuestoRow[];
@@ -406,31 +408,47 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
           </div>
         </div>
 
-        {/* GIRADO / DEVENGADO */}
+        {/* DEVENGADO */}
+        {(() => {
+          const totalDev =
+            resumen.total_devengado ??
+            Number(
+              (resumen.partidas || [])
+                .reduce((acc, p) => acc + (Number(p.devengado) || 0), 0)
+                .toFixed(2)
+            );
+          const pctDev =
+            resumen.pct_devengado ??
+            (resumen.total_programado > 0
+              ? Number(((totalDev / resumen.total_programado) * 100).toFixed(1))
+              : 0);
+          return (
+            <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 12, padding: '16px 18px', boxShadow: '0 2px 4px rgba(0,0,0,0.03)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 11.5, fontWeight: 800, color: '#047857', textTransform: 'uppercase' }}>Devengado</span>
+                <span style={{ fontSize: 18 }}>🟢</span>
+              </div>
+              <div style={{ fontSize: 22, fontWeight: 900, color: '#059669', marginTop: 6 }}>
+                S/. {totalDev.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </div>
+              <div style={{ fontSize: 11.5, color: '#059669', fontWeight: 700, marginTop: 4 }}>
+                {pctDev}% del programado
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* GIRADO */}
         <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 12, padding: '16px 18px', boxShadow: '0 2px 4px rgba(0,0,0,0.03)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11.5, fontWeight: 800, color: '#c2410c', textTransform: 'uppercase' }}>Girado / Devengado</span>
+            <span style={{ fontSize: 11.5, fontWeight: 800, color: '#c2410c', textTransform: 'uppercase' }}>Girado</span>
             <span style={{ fontSize: 18 }}>💸</span>
           </div>
           <div style={{ fontSize: 22, fontWeight: 900, color: '#ea580c', marginTop: 6 }}>
             S/. {resumen.total_girado.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div style={{ fontSize: 11.5, color: '#c2410c', fontWeight: 700, marginTop: 4 }}>
-            {resumen.pct_girado}% pagado / ejecutado
-          </div>
-        </div>
-
-        {/* SALDO POR EJECUTAR */}
-        <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 12, padding: '16px 18px', boxShadow: '0 2px 4px rgba(0,0,0,0.03)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11.5, fontWeight: 800, color: '#047857', textTransform: 'uppercase' }}>Saldo por Ejecutar</span>
-            <span style={{ fontSize: 18 }}>🟢</span>
-          </div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: '#059669', marginTop: 6 }}>
-            S/. {resumen.saldo_por_ejecutar.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </div>
-          <div style={{ fontSize: 11.5, color: '#059669', fontWeight: 700, marginTop: 4 }}>
-            Disponible para reprogramar
+            {resumen.pct_girado}% pagado / girado
           </div>
         </div>
       </div>

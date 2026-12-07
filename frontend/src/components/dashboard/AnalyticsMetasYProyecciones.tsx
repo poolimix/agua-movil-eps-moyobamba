@@ -68,9 +68,11 @@ export interface MesPresupuesto {
 export interface EjecucionPresupuestal {
   total_programado: number;
   total_comprometido: number;
+  total_devengado?: number;
   total_girado: number;
   saldo_por_ejecutar: number;
   pct_comprometido: number;
+  pct_devengado?: number;
   pct_girado: number;
   meses: MesPresupuesto[];
   partidas?: any[];
@@ -138,6 +140,18 @@ export default function AnalyticsMetasYProyecciones({
   }, [ejecucionPresupuestal]);
 
   const presupuestoActual = ejecucionPresupuestal || dynamicBudget || DEFAULT_PRESUPUESTO;
+  const totalDevengado =
+    presupuestoActual.total_devengado ??
+    Number(
+      (presupuestoActual.partidas || [])
+        .reduce((acc: number, p: any) => acc + (Number(p.devengado) || 0), 0)
+        .toFixed(2)
+    );
+  const pctDevengado =
+    presupuestoActual.pct_devengado ??
+    (presupuestoActual.total_programado > 0
+      ? Number(((totalDevengado / presupuestoActual.total_programado) * 100).toFixed(1))
+      : 0);
 
   const currentSectoresData = sectorViewMode === 'semanal' ? sectoresSemanal : sectoresMensual;
 
@@ -291,7 +305,20 @@ export default function AnalyticsMetasYProyecciones({
             </div>
           </div>
 
-          {/* CARD 3: GIRADO */}
+          {/* CARD 3: DEVENGADO */}
+          <div style={{ background: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: 12, padding: '16px 18px', textAlign: 'center' }}>
+            <div style={{ fontSize: 11.5, fontWeight: 800, color: '#166534', letterSpacing: 0.5, textTransform: 'uppercase' }}>
+              DEVENGADO
+            </div>
+            <div style={{ fontSize: 26, fontWeight: 900, color: '#16a34a', marginTop: 4 }}>
+              S/. {totalDevengado.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <div style={{ fontSize: 11, color: '#166534', fontWeight: 700, marginTop: 2 }}>
+              {pctDevengado}% del programado
+            </div>
+          </div>
+
+          {/* CARD 4: GIRADO */}
           <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: 12, padding: '16px 18px', textAlign: 'center' }}>
             <div style={{ fontSize: 11.5, fontWeight: 800, color: '#c2410c', letterSpacing: 0.5, textTransform: 'uppercase' }}>
               GIRADO
@@ -300,20 +327,7 @@ export default function AnalyticsMetasYProyecciones({
               S/. {presupuestoActual.total_girado.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <div style={{ fontSize: 11, color: '#c2410c', fontWeight: 700, marginTop: 2 }}>
-              {presupuestoActual.pct_girado}% devengado / pagado
-            </div>
-          </div>
-
-          {/* CARD 4: SALDO */}
-          <div style={{ background: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: 12, padding: '16px 18px', textAlign: 'center' }}>
-            <div style={{ fontSize: 11.5, fontWeight: 800, color: '#166534', letterSpacing: 0.5, textTransform: 'uppercase' }}>
-              SALDO POR EJECUTAR
-            </div>
-            <div style={{ fontSize: 26, fontWeight: 900, color: '#16a34a', marginTop: 4 }}>
-              S/. {presupuestoActual.saldo_por_ejecutar.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
-            <div style={{ fontSize: 11, color: '#166534', fontWeight: 700, marginTop: 2 }}>
-              Disponible para reprogramación
+              {presupuestoActual.pct_girado}% pagado / girado
             </div>
           </div>
         </div>

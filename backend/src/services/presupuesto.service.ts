@@ -38,9 +38,11 @@ export interface ResumenPresupuesto {
   anio: number;
   total_programado: number;
   total_comprometido: number;
+  total_devengado: number;
   total_girado: number;
   saldo_por_ejecutar: number;
   pct_comprometido: number;
+  pct_devengado: number;
   pct_girado: number;
   meses: MesPresupuestoRow[];
   partidas: PartidaPresupuestoRow[];
@@ -214,21 +216,25 @@ export const getEjecucionPresupuestal = async (anio: number = 2026): Promise<Res
   });
 
   const totalPartidasProg = partidas.reduce((acc, p) => acc + p.programado, 0);
+  const totalDevengado = Number(partidas.reduce((acc, p) => acc + p.devengado, 0).toFixed(2));
   const totalProgFinal = Math.max(totalProgramado, Number(totalPartidasProg.toFixed(2)));
   totalProgramado = totalProgFinal;
   totalComprometido = Number(totalComprometido.toFixed(2));
   totalGirado = Number(totalGirado.toFixed(2));
   const saldoPorEjecutar = Math.max(0, Number((totalProgramado - totalGirado).toFixed(2)));
   const pctComprometido = totalProgramado > 0 ? Number(((totalComprometido / totalProgramado) * 100).toFixed(1)) : 0;
+  const pctDevengado = totalProgramado > 0 ? Number(((totalDevengado / totalProgramado) * 100).toFixed(1)) : 0;
   const pctGirado = totalProgramado > 0 ? Number(((totalGirado / totalProgramado) * 100).toFixed(1)) : 0;
 
   return {
     anio,
     total_programado: totalProgramado,
     total_comprometido: totalComprometido,
+    total_devengado: totalDevengado,
     total_girado: totalGirado,
     saldo_por_ejecutar: saldoPorEjecutar,
     pct_comprometido: pctComprometido,
+    pct_devengado: pctDevengado,
     pct_girado: pctGirado,
     meses,
     partidas,
