@@ -253,6 +253,33 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
     }
   };
 
+  const handleRedistribuirHorarios = async () => {
+    const ok = await dialogConfirm({
+      title: '🕘 Ajustar horarios (9:00 AM - 5:00 PM)',
+      message: 'Se asignarán horarios distintos entre 9:00 AM y 5:00 PM a cada sector en todos los registros regularizados existentes (sin alterar litros ni fechas). ¿Continuar?',
+      type: 'info',
+      confirmText: 'Sí, ajustar horarios',
+      cancelText: 'Cancelar',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.post('/entregas/regularizar/redistribuir-horarios');
+      await dialogAlert({
+        title: 'Horarios Actualizados',
+        message: res.data?.message || 'Horarios redistribuidos entre 9:00 AM y 5:00 PM.',
+        type: 'success',
+      });
+      onCompleted();
+    } catch (err: any) {
+      dialogAlert({
+        title: 'Error',
+        message: err.response?.data?.message || 'No se pudieron ajustar los horarios.',
+        type: 'danger',
+      });
+    }
+  };
+
   const diasFiltrados = filtroMes === 'TODOS' ? dias : dias.filter((d) => d.mes === filtroMes);
   const selectedM3 = dias
     .filter((d) => selectedFechas.has(d.fecha))
@@ -553,6 +580,40 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                      background: '#f0f9ff',
+                      border: '1px solid #bae6fd',
+                      borderRadius: 10,
+                      padding: '10px 14px',
+                    }}
+                  >
+                    <span style={{ fontSize: 12, color: '#0369a1', fontWeight: 600 }}>
+                      🕘 ¿Tus registros anteriores quedaron con la misma hora (12:00)? Redistribúyelos por sector entre 9:00 AM y 5:00 PM.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleRedistribuirHorarios}
+                      style={{
+                        background: '#0284c7',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: 8,
+                        padding: '6px 12px',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      🕘 Horarios 9am–5pm
+                    </button>
+                  </div>
+
                   {lotes.map((lote) => {
                     const isOpenLote = expandedLote === lote.lote_id;
                     return (

@@ -79,21 +79,26 @@ export const ExecutiveAnalyticsShowcase: React.FC<ExecutiveAnalyticsProps> = ({
 
   const pctCobertura = totalBeneficiarios > 0 ? Math.min(100, Math.round((familias / totalBeneficiarios) * 100)) : 0;
 
-  // Datos para comparativa de barras por día (Lun - Dom)
+  // Datos para comparativa de barras por día (últimos 7 días activos hasta la fecha más reciente)
   const diasSemana = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-  const dailyBarData = diasSemana.map((dia, idx) => {
-    const tItem = tendencia[idx];
-    const entregado = tItem ? tItem.litros : 0;
-    const programado = tItem ? tItem.litros : 0;
-    const saldo = Math.max(0, programado - entregado);
-
-    return {
-      name: dia,
-      Programado: programado,
-      Entregado: entregado,
-      Saldo: saldo,
-    };
-  });
+  const recentTendencia = tendencia.slice(-7);
+  const dailyBarData = recentTendencia.length > 0
+    ? recentTendencia.map((tItem) => {
+        const entregado = tItem.litros || 0;
+        const programado = entregado;
+        return {
+          name: tItem.fecha,
+          Programado: programado,
+          Entregado: entregado,
+          Saldo: 0,
+        };
+      })
+    : diasSemana.map((dia) => ({
+        name: dia,
+        Programado: 0,
+        Entregado: 0,
+        Saldo: 0,
+      }));
 
   // Datos para comparativa de barras por Sectores
   const sectoresBarData = sectores.slice(0, 6).map((s) => ({

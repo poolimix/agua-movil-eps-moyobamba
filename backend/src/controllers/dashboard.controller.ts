@@ -72,7 +72,10 @@ export const getStats = async (req: Request, res: Response) => {
         COUNT(*) as total, 
         COALESCE(SUM(e.litros_entregados), 0) as total_litros,
         COUNT(DISTINCT e.beneficiario_id) as familias_atendidas,
-        COALESCE(SUM(b.num_miembros), 0) as poblacion_beneficiada
+        COALESCE(SUM(b.num_miembros), 0) as poblacion_beneficiada,
+        MIN(TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) as fecha_min,
+        MAX(TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) as fecha_max,
+        MAX(CASE WHEN e.lote_deposito_id LIKE 'IMP-HIST-%' THEN TO_CHAR(e.fecha_hora, 'YYYY-MM-DD') END) as fecha_max_regularizada
       FROM entregas_agua e
       LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
       ${entregasWhere.replace(/fecha_hora/g, 'e.fecha_hora')}
@@ -206,15 +209,15 @@ export const getStats = async (req: Request, res: Response) => {
       `;
 
       const secParams: any[] = [];
-      if (fecha_inicio && fecha_fin) {
+      if (effectiveStart && effectiveEnd) {
         secSql += ` AND e.fecha_hora >= $1 AND e.fecha_hora <= $2 `;
-        secParams.push(`${fecha_inicio} 00:00:00`, `${fecha_fin} 23:59:59`);
-      } else if (fecha_inicio) {
+        secParams.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
+      } else if (effectiveStart) {
         secSql += ` AND e.fecha_hora >= $1 `;
-        secParams.push(`${fecha_inicio} 00:00:00`);
-      } else if (fecha_fin) {
+        secParams.push(`${effectiveStart} 00:00:00`);
+      } else if (effectiveEnd) {
         secSql += ` AND e.fecha_hora <= $1 `;
-        secParams.push(`${fecha_fin} 23:59:59`);
+        secParams.push(`${effectiveEnd} 23:59:59`);
       }
 
       secSql += `
@@ -301,22 +304,26 @@ export const getStats = async (req: Request, res: Response) => {
       console.warn('Sectores stats query error:', e);
     }
 
-    // 8. Tendencia Temporal de Entregas (filtrada si aplica)
+    // 8. Tendencia Temporal de Entregas (últimos 31 días activos hasta la fecha más reciente)
     let tendenciaData: any[] = [];
     try {
       const tenRes = await query(`
-        SELECT 
-          TO_CHAR(fecha_hora, 'YYYY-MM-DD') as fecha_raw,
-          TO_CHAR(fecha_hora, 'DD Mon') as fecha_label,
-          COALESCE(SUM(litros_entregados), 0) as litros,
-          COUNT(*) as entregas
-        FROM entregas_agua
-        ${entregasWhere}
-        GROUP BY TO_CHAR(fecha_hora, 'YYYY-MM-DD'), TO_CHAR(fecha_hora, 'DD Mon')
+        SELECT fecha_raw, fecha_label, litros, entregas FROM (
+          SELECT 
+            TO_CHAR(fecha_hora, 'YYYY-MM-DD') as fecha_raw,
+            TO_CHAR(fecha_hora, 'DD Mon') as fecha_label,
+            COALESCE(SUM(litros_entregados), 0) as litros,
+            COUNT(*) as entregas
+          FROM entregas_agua
+          ${entregasWhere}
+          GROUP BY TO_CHAR(fecha_hora, 'YYYY-MM-DD'), TO_CHAR(fecha_hora, 'DD Mon')
+          ORDER BY fecha_raw DESC
+          LIMIT 31
+        ) recent_days
         ORDER BY fecha_raw ASC
-        LIMIT 14
       `, paramsEntregas);
       tendenciaData = tenRes.rows.map(r => ({
+        fecha_raw: r.fecha_raw,
         fecha: r.fecha_label,
         litros: parseFloat(r.litros) || 0,
         entregas: parseInt(r.entregas, 10) || 0
@@ -523,6 +530,11 @@ export const getStats = async (req: Request, res: Response) => {
         fecha_inicio: fecha_inicio || null,
         fecha_fin: fecha_fin || null,
         activo: Boolean(fecha_inicio || fecha_fin)
+      },
+      rango_entregas: {
+        fecha_inicio: entregasRes.rows[0]?.fecha_min || null,
+        fecha_fin: entregasRes.rows[0]?.fecha_max || null,
+        fecha_max_regularizada: entregasRes.rows[0]?.fecha_max_regularizada || null
       },
       kpis: {
         totalBeneficiarios: parseInt(beneficiariosRes.rows[0].total, 10) || 0,

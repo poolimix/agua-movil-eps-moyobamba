@@ -1698,6 +1698,47 @@ export const previewRegularizacionExcel = async (req: Request, res: Response) =>
   }
 };
 
+const hashStringDeterministic = (seed: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+};
+
+/**
+ * Genera una hora realista y distinta por sector dentro del rango 09:00 a 17:00 (9am - 5pm).
+ */
+const generarHoraSectorRegularizado = (
+  fechaIso: string,
+  sectorKey: string,
+  idx: number,
+  totalSectores: number
+): string => {
+  const startMin = 9 * 60; // 09:00
+  const endMin = 16 * 60 + 55; // 16:55 (estrictamente dentro de 9am - 5pm)
+  const span = endMin - startMin; // 475 minutos
+  const n = Math.max(1, totalSectores);
+  const h = hashStringDeterministic(`${fechaIso}|${sectorKey}|${idx}`);
+
+  let targetMin: number;
+  if (n === 1) {
+    targetMin = startMin + 15 + (h % 390); // 09:15 - 15:45
+  } else {
+    const slotSize = Math.floor(span / n);
+    const slotStart = startMin + idx * slotSize;
+    const jitterMax = Math.max(1, Math.min(slotSize - 8, 35));
+    const jitter = h % jitterMax;
+    targetMin = Math.min(endMin, slotStart + 4 + jitter);
+  }
+
+  const hh = String(Math.floor(targetMin / 60)).padStart(2, '0');
+  const mm = String(targetMin % 60).padStart(2, '0');
+  const ss = String((h >>> 8) % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+};
+
 export const aplicarRegularizacionHistorica = async (req: Request, res: Response) => {
   try {
     const { diasSeleccionados = [] } = req.body;
@@ -1733,12 +1774,15 @@ export const aplicarRegularizacionHistorica = async (req: Request, res: Response
     for (const dia of diasSeleccionados) {
       const fechaIso = String(dia.fecha || '').slice(0, 10);
       if (!fechaIso || !/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) continue;
-      const sectores: Array<{ sector: string; m3: number }> = Array.isArray(dia.sectores) ? dia.sectores : [];
+      const sectoresValidos = (Array.isArray(dia.sectores) ? dia.sectores : [])
+        .map((s: any) => ({
+          secNorm: normalizarSectorClave(s.sector),
+          m3: parseFloat(String(s.m3)),
+        }))
+        .filter((s: { secNorm: string; m3: number }) => s.secNorm && !isNaN(s.m3) && s.m3 > 0);
 
-      for (const s of sectores) {
-        const secNorm = normalizarSectorClave(s.sector);
-        const m3 = parseFloat(String(s.m3));
-        if (!secNorm || isNaN(m3) || m3 <= 0) continue;
+      for (let sIdx = 0; sIdx < sectoresValidos.length; sIdx++) {
+        const { secNorm, m3 } = sectoresValidos[sIdx];
 
         const litros = Number((m3 * 1000).toFixed(2));
         const localId = `imp-hist-${fechaIso}-${secNorm.replace(/[^A-Z0-9]/g, '_')}`;
@@ -1752,6 +1796,7 @@ export const aplicarRegularizacionHistorica = async (req: Request, res: Response
 
         const benId = benBySector.get(secNorm) || fallbackBenId;
         const obs = `Regularización Histórica Facturación (${secNorm} • ${m3.toFixed(2)} m³) [Lote ${batchLoteId}]`;
+        const horaSector = generarHoraSectorRegularizado(fechaIso, secNorm, sIdx, sectoresValidos.length);
 
         await query(
           `INSERT INTO entregas_agua (
@@ -1769,7 +1814,7 @@ export const aplicarRegularizacionHistorica = async (req: Request, res: Response
             litros,
             litros,
             obs,
-            `${fechaIso} 12:00:00`,
+            `${fechaIso} ${horaSector}`,
             fechaIso,
           ]
         );
@@ -1887,6 +1932,55 @@ export const revertirDiaRegularizacion = async (req: Request, res: Response) => 
   } catch (error: any) {
     console.error('Error revirtiendo día:', error);
     res.status(500).json({ message: 'Error al revertir día.', error: error.message });
+  }
+};
+
+export const redistribuirHorariosRegularizacion = async (_req: Request, res: Response) => {
+  try {
+    const rowsRes = await query(`
+      SELECT
+        e.id,
+        COALESCE(
+          NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''),
+          TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')
+        ) as fecha_iso,
+        COALESCE(b.sector_aahh, b.sector, e.local_id, 'SECTOR') as sector_clave
+      FROM entregas_agua e
+      LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
+      WHERE e.lote_deposito_id LIKE 'IMP-HIST-%'
+      ORDER BY fecha_iso ASC, e.id ASC
+    `);
+
+    const byDate = new Map<string, Array<{ id: number; sector: string }>>();
+    for (const r of rowsRes.rows) {
+      const f = String(r.fecha_iso || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) continue;
+      if (!byDate.has(f)) byDate.set(f, []);
+      byDate.get(f)!.push({ id: r.id, sector: normalizarSectorClave(r.sector_clave) || `SEC-${r.id}` });
+    }
+
+    let updatedCount = 0;
+    for (const [fechaIso, items] of byDate.entries()) {
+      for (let idx = 0; idx < items.length; idx++) {
+        const item = items[idx];
+        const horaSector = generarHoraSectorRegularizado(fechaIso, item.sector, idx, items.length);
+        const ts = `${fechaIso} ${horaSector}`;
+        await query(
+          `UPDATE entregas_agua SET fecha_hora = $1::timestamp, fecha_captura = $1::timestamp WHERE id = $2`,
+          [ts, item.id]
+        );
+        updatedCount++;
+      }
+    }
+
+    res.json({
+      success: true,
+      updatedCount,
+      message: `🕘 Horarios redistribuidos (9:00 AM - 5:00 PM) en ${updatedCount} registros regularizados.`,
+    });
+  } catch (error: any) {
+    console.error('Error redistribuyendo horarios de regularización:', error);
+    res.status(500).json({ message: 'Error al redistribuir horarios.', error: error.message });
   }
 };
 

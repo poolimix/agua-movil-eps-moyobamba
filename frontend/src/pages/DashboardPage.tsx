@@ -582,8 +582,18 @@ export default function DashboardPage() {
             <div className="panel-header">
               <div>
                 <h2 className="panel-title">📊 Tendencia de Reparto</h2>
-                <p className="panel-subtitle">Litros entregados vs. viajes</p>
+                <p className="panel-subtitle">
+                  Litros entregados vs. viajes
+                  {data?.rango_entregas?.fecha_fin && (
+                    <> • Hasta el <strong>{formatDisplayDate(data.rango_entregas.fecha_fin)}</strong></>
+                  )}
+                </p>
               </div>
+              {data?.rango_entregas?.fecha_fin && (
+                <div className="sanitary-norm-tag" style={{ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' }}>
+                  <span>Al {formatDisplayDate(data.rango_entregas.fecha_fin)}</span>
+                </div>
+              )}
             </div>
 
             <VolumeTripsTrendChart data={tendenciaSaneada} />
