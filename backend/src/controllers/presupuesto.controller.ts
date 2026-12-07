@@ -229,3 +229,78 @@ export const importarMatrizHandler = async (req: Request, res: Response) => {
     });
   }
 };
+
+export const getMatrizConfigHandler = async (req: Request, res: Response) => {
+  try {
+    const anio = req.query.anio ? parseInt(String(req.query.anio), 10) : 2026;
+    const data = await presupuestoService.getMatrizConvenioConfig(anio);
+    res.json({ success: true, data });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: 'Error consultando configuración del convenio', error: error.message });
+  }
+};
+
+export const updateMatrizConfigHandler = async (req: Request, res: Response) => {
+  try {
+    const userEmail = (req as any).user?.email || 'ADMIN';
+    const anio = req.body?.anio ? parseInt(String(req.body.anio), 10) : 2026;
+    const data = await presupuestoService.updateMatrizConvenioConfig(anio, req.body, userEmail);
+    res.json({ success: true, message: '✅ Datos del Convenio y Meta Global actualizados.', data });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: 'Error actualizando configuración del convenio', error: error.message });
+  }
+};
+
+export const getMatrizVolumenesHandler = async (req: Request, res: Response) => {
+  try {
+    const anio = req.query.anio ? parseInt(String(req.query.anio), 10) : 2026;
+    const data = await presupuestoService.getMatrizVolumenes(anio);
+    res.json({ success: true, data });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: 'Error consultando matriz de volúmenes', error: error.message });
+  }
+};
+
+export const saveMatrizVolumenHandler = async (req: Request, res: Response) => {
+  try {
+    const userEmail = (req as any).user?.email || 'ADMIN';
+    const idParam = req.params.id ? parseInt(String(req.params.id), 10) : undefined;
+    const { anio, mes_numero, mes, sector, coord_x, coord_y, meta_m3, ejecutado_m3, hab_programados, hab_atendidos, notas } = req.body;
+    if (!sector || !mes || !mes_numero) {
+      return res.status(400).json({ success: false, message: 'Sector y mes son obligatorios.' });
+    }
+    const data = await presupuestoService.upsertMatrizVolumen(
+      {
+        id: idParam,
+        anio: anio ? parseInt(String(anio), 10) : 2026,
+        mes_numero: parseInt(String(mes_numero), 10),
+        mes,
+        sector,
+        coord_x,
+        coord_y,
+        meta_m3: parseFloat(String(meta_m3 ?? 0)) || 0,
+        ejecutado_m3: parseFloat(String(ejecutado_m3 ?? 0)) || 0,
+        hab_programados: parseInt(String(hab_programados ?? 0), 10) || 0,
+        hab_atendidos: parseInt(String(hab_atendidos ?? 0), 10) || 0,
+        notas,
+      },
+      userEmail
+    );
+    res.json({ success: true, message: '✅ Registro de volumen y población guardado.', data });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: 'Error guardando registro de matriz', error: error.message });
+  }
+};
+
+export const deleteMatrizVolumenHandler = async (req: Request, res: Response) => {
+  try {
+    const id = parseInt(String(req.params.id), 10);
+    const deleted = await presupuestoService.deleteMatrizVolumen(id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Registro no encontrado.' });
+    }
+    res.json({ success: true, message: '✅ Registro eliminado.', data: deleted });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: 'Error eliminando registro de matriz', error: error.message });
+  }
+};

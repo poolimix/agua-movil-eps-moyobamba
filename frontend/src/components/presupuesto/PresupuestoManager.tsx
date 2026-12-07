@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../config/api';
 import { dialogAlert, dialogConfirm } from '../../context/DialogContext';
+import MatrizPnsuCrudPanel from './MatrizPnsuCrudPanel';
 
 export interface MesPresupuestoRow {
   id: number;
@@ -69,7 +70,7 @@ const MESES_OPCIONES = [
 export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManagerProps) {
   const [data, setData] = useState<ResumenPresupuesto | null>(null);
   const [loading, setLoading] = useState(true);
-  const [subTab, setSubTab] = useState<'meses' | 'partidas'>('meses');
+  const [subTab, setSubTab] = useState<'meses' | 'partidas' | 'volumenes' | 'convenio'>('meses');
 
   // Modales
   const [modalMesOpen, setModalMesOpen] = useState(false);
@@ -544,11 +545,47 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
           >
             🏷️ Partidas de Gasto ({resumen.partidas.length} rubros)
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('volumenes')}
+            style={{
+              padding: '6px 14px',
+              fontSize: 12.5,
+              fontWeight: 700,
+              borderRadius: 6,
+              border: 'none',
+              cursor: 'pointer',
+              background: subTab === 'volumenes' ? '#ffffff' : 'transparent',
+              color: subTab === 'volumenes' ? '#0f172a' : '#64748b',
+              boxShadow: subTab === 'volumenes' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+            }}
+          >
+            💧 Volúmenes y Población
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('convenio')}
+            style={{
+              padding: '6px 14px',
+              fontSize: 12.5,
+              fontWeight: 700,
+              borderRadius: 6,
+              border: 'none',
+              cursor: 'pointer',
+              background: subTab === 'convenio' ? '#ffffff' : 'transparent',
+              color: subTab === 'convenio' ? '#0f172a' : '#64748b',
+              boxShadow: subTab === 'convenio' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+            }}
+          >
+            ⚙️ Datos del Convenio
+          </button>
         </div>
 
         {/* Botones de Acción */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {subTab === 'meses' ? (
+          {subTab === 'meses' && (
             <button
               type="button"
               onClick={handleOpenCreateMes}
@@ -568,7 +605,8 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
             >
               ➕ Registrar / Asignar Mes
             </button>
-          ) : (
+          )}
+          {subTab === 'partidas' && (
             <button
               type="button"
               onClick={handleOpenCreatePartida}
@@ -873,6 +911,16 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
             </tfoot>
           </table>
         </div>
+      )}
+
+      {/* ─── VISTA 3: VOLÚMENES Y POBLACIÓN POR SECTOR (CRUD) ─── */}
+      {subTab === 'volumenes' && (
+        <MatrizPnsuCrudPanel mode="volumenes" onChanged={onBudgetChanged} />
+      )}
+
+      {/* ─── VISTA 4: DATOS DEL CONVENIO Y META GLOBAL (CRUD) ─── */}
+      {subTab === 'convenio' && (
+        <MatrizPnsuCrudPanel mode="convenio" onChanged={onBudgetChanged} />
       )}
 
       {/* ─── MODAL 1: REGISTRAR / EDITAR MES ─── */}

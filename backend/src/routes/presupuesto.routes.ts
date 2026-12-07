@@ -8,6 +8,8 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 
 // 1. Consulta abierta para visualización del panel y dashboard
 router.get('/', presupuestoController.getPresupuestoHandler);
+router.get('/matriz-config', presupuestoController.getMatrizConfigHandler);
+router.get('/matriz-volumenes', presupuestoController.getMatrizVolumenesHandler);
 
 // 2. Modificaciones restringidas a administradores y supervisores
 router.use(verifyToken);
@@ -22,6 +24,12 @@ router.delete('/meses/:id', presupuestoController.deleteMesHandler);
 router.post('/partidas', presupuestoController.createPartidaHandler);
 router.put('/partidas/:id', presupuestoController.updatePartidaHandler);
 router.delete('/partidas/:id', presupuestoController.deletePartidaHandler);
+
+// CRUD Datos del Convenio y Matriz de Volúmenes / Población por Sector
+router.put('/matriz-config', presupuestoController.updateMatrizConfigHandler);
+router.post('/matriz-volumenes', presupuestoController.saveMatrizVolumenHandler);
+router.put('/matriz-volumenes/:id', presupuestoController.saveMatrizVolumenHandler);
+router.delete('/matriz-volumenes/:id', presupuestoController.deleteMatrizVolumenHandler);
 
 // Importar Matriz Quincenal (.xlsx)
 router.post('/importar-matriz', upload.single('file'), presupuestoController.importarMatrizHandler);

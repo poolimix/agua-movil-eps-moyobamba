@@ -463,6 +463,307 @@ export const restablecerDefaultsPresupuesto = async (anio: number = 2026, userEm
   return await getEjecucionPresupuestal(anio);
 };
 
+export interface MatrizVolumenRow {
+  id: number;
+  anio: number;
+  mes_numero: number;
+  mes: string;
+  sector: string;
+  coord_x?: string | null;
+  coord_y?: string | null;
+  meta_m3: number;
+  ejecutado_m3: number;
+  hab_programados: number;
+  hab_atendidos: number;
+  notas?: string | null;
+  updated_at?: string;
+}
+
+export interface MatrizConvenioConfig {
+  id?: number;
+  anio: number;
+  meta_convenio_m3: number;
+  plazo_ejecucion: string;
+  num_camiones: number;
+  num_zonas: number;
+  modalidad: string;
+  fecha_inicio: string;
+  fecha_corte: string;
+  surtidor_nombre: string;
+  surtidor_ubicacion: string;
+  surtidor_coord_x: string;
+  surtidor_coord_y: string;
+  actividad_operativa: string;
+  updated_at?: string;
+}
+
+export const ensureMatrizPnsuSchema = async () => {
+  await query(`
+    CREATE TABLE IF NOT EXISTS matriz_convenio_config (
+      id SERIAL PRIMARY KEY,
+      anio INT NOT NULL UNIQUE DEFAULT 2026,
+      meta_convenio_m3 NUMERIC(12,2) NOT NULL DEFAULT 6777.90,
+      plazo_ejecucion VARCHAR(80) DEFAULT '8 meses (MAY-JUL; AGO-DIC)',
+      num_camiones INT DEFAULT 1,
+      num_zonas INT DEFAULT 6,
+      modalidad VARCHAR(60) DEFAULT 'TERCERIZADA',
+      fecha_inicio VARCHAR(20) DEFAULT '2026-08-31',
+      fecha_corte VARCHAR(20) DEFAULT '2026-11-30',
+      surtidor_nombre VARCHAR(150) DEFAULT 'PTAP San Mateo',
+      surtidor_ubicacion VARCHAR(200) DEFAULT 'Sector Operacional 2 – San Mateo',
+      surtidor_coord_x VARCHAR(40) DEFAULT '-76.972879',
+      surtidor_coord_y VARCHAR(40) DEFAULT '-6.071229',
+      actividad_operativa TEXT DEFAULT 'Meta 228. Actividad Operativa: AOI00108502201 TRANSFERENCIA PARA FINANCIAR LA DISTRIBUCIÓN DE AGUA POTABLE MEDIANTE CAMIONES CISTERNA EN ZONAS DEL ÁMBITO URBANO (EPS MOYOBAMBA S.A.) - Recursos Ordinarios.',
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_by VARCHAR(150) DEFAULT 'SISTEMA'
+    );
+  `);
+
+  await query(`
+    CREATE TABLE IF NOT EXISTS matriz_volumen_poblacion (
+      id SERIAL PRIMARY KEY,
+      anio INT NOT NULL DEFAULT 2026,
+      mes_numero INT NOT NULL,
+      mes VARCHAR(30) NOT NULL,
+      sector VARCHAR(180) NOT NULL,
+      coord_x VARCHAR(40),
+      coord_y VARCHAR(40),
+      meta_m3 NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+      ejecutado_m3 NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+      hab_programados INT NOT NULL DEFAULT 0,
+      hab_atendidos INT NOT NULL DEFAULT 0,
+      notas TEXT,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_by VARCHAR(150) DEFAULT 'SISTEMA',
+      CONSTRAINT uq_matriz_vol_anio_mes_sector UNIQUE (anio, mes_numero, sector)
+    );
+  `);
+
+  const cfgCount = await query('SELECT COUNT(*) as count FROM matriz_convenio_config WHERE anio = 2026');
+  if (parseInt(cfgCount.rows[0].count, 10) === 0) {
+    await query(`INSERT INTO matriz_convenio_config (anio) VALUES (2026) ON CONFLICT DO NOTHING;`);
+  }
+
+  const volCount = await query('SELECT COUNT(*) as count FROM matriz_volumen_poblacion WHERE anio = 2026');
+  if (parseInt(volCount.rows[0].count, 10) === 0) {
+    await query(`
+      INSERT INTO matriz_volumen_poblacion (anio, mes_numero, mes, sector, coord_x, coord_y, meta_m3, ejecutado_m3, hab_programados, hab_atendidos, notas)
+      VALUES
+        (2026, 8, 'AGOSTO', 'Zona 18M AA.HH Sol de Indañe', '-76.999416', '-6.017905', 223.20, 2.80, 144, 56, 'Matriz 30/11/2026'),
+        (2026, 8, 'AGOSTO', 'Zona 18M Sector Santiago de los 8 Valles', '-76.999771', '-6.014156', 136.40, 2.75, 88, 55, 'Matriz 30/11/2026'),
+        (2026, 8, 'AGOSTO', 'AA.HH San Borja', '-76.994000', '-6.006800', 29.45, 0.55, 19, 11, 'Matriz 30/11/2026'),
+        (2026, 8, 'AGOSTO', 'AA.HH San Lorenzo', '-76.936500', '-6.052200', 37.20, 0.25, 24, 5, 'Matriz 30/11/2026'),
+        (2026, 8, 'AGOSTO', 'URB Los Eucaliptos', '-76.990462', '-6.039319', 108.50, 1.60, 70, 32, 'Matriz 30/11/2026'),
+        (2026, 8, 'AGOSTO', 'URB. Las Brisas del Mayo', '-76.973760', '-6.074017', 151.90, 5.00, 98, 100, 'Matriz 30/11/2026'),
+
+        (2026, 9, 'SETIEMBRE', 'Zona 18M AA.HH Sol de Indañe', '-76.999416', '-6.017905', 216.00, 170.10, 144, 116, 'Matriz 30/11/2026'),
+        (2026, 9, 'SETIEMBRE', 'Zona 18M Sector Santiago de los 8 Valles', '-76.999771', '-6.014156', 132.00, 161.60, 88, 116, 'Matriz 30/11/2026'),
+        (2026, 9, 'SETIEMBRE', 'AA.HH San Borja', '-76.994000', '-6.006800', 28.50, 24.00, 19, 16, 'Matriz 30/11/2026'),
+        (2026, 9, 'SETIEMBRE', 'AA.HH San Lorenzo', '-76.936500', '-6.052200', 36.00, 0.00, 24, 0, 'Matriz 30/11/2026'),
+        (2026, 9, 'SETIEMBRE', 'URB Los Eucaliptos', '-76.990462', '-6.039319', 105.00, 95.50, 70, 67, 'Matriz 30/11/2026'),
+        (2026, 9, 'SETIEMBRE', 'URB. Las Brisas del Mayo', '-76.973760', '-6.074017', 147.00, 196.50, 98, 131, 'Matriz 30/11/2026'),
+
+        (2026, 10, 'OCTUBRE', 'Zona 18M AA.HH Sol de Indañe', '-76.999416', '-6.017905', 223.20, 177.70, 144, 119, 'Matriz 30/11/2026'),
+        (2026, 10, 'OCTUBRE', 'Zona 18M Sector Santiago de los 8 Valles', '-76.999771', '-6.014156', 136.40, 175.85, 88, 115, 'Matriz 30/11/2026'),
+        (2026, 10, 'OCTUBRE', 'AA.HH San Borja', '-76.994000', '-6.006800', 29.45, 24.80, 19, 16, 'Matriz 30/11/2026'),
+        (2026, 10, 'OCTUBRE', 'AA.HH San Lorenzo', '-76.936500', '-6.052200', 37.20, 0.00, 24, 0, 'Matriz 30/11/2026'),
+        (2026, 10, 'OCTUBRE', 'URB Los Eucaliptos', '-76.990462', '-6.039319', 108.50, 106.95, 70, 74, 'Matriz 30/11/2026'),
+        (2026, 10, 'OCTUBRE', 'URB. Las Brisas del Mayo', '-76.973760', '-6.074017', 151.90, 203.05, 98, 131, 'Matriz 30/11/2026'),
+
+        (2026, 11, 'NOVIEMBRE', 'Zona 18M AA.HH Sol de Indañe', '-76.999416', '-6.017905', 216.00, 190.40, 144, 134, 'Matriz 30/11/2026'),
+        (2026, 11, 'NOVIEMBRE', 'Zona 18M Sector Santiago de los 8 Valles', '-76.999771', '-6.014156', 132.00, 164.10, 88, 110, 'Matriz 30/11/2026'),
+        (2026, 11, 'NOVIEMBRE', 'AA.HH San Borja', '-76.994000', '-6.006800', 28.50, 33.00, 19, 22, 'Matriz 30/11/2026'),
+        (2026, 11, 'NOVIEMBRE', 'AA.HH San Lorenzo', '-76.936500', '-6.052200', 36.00, 0.00, 24, 0, 'Matriz 30/11/2026'),
+        (2026, 11, 'NOVIEMBRE', 'URB Los Eucaliptos', '-76.990462', '-6.039319', 105.00, 111.70, 70, 77, 'Matriz 30/11/2026'),
+        (2026, 11, 'NOVIEMBRE', 'URB. Las Brisas del Mayo', '-76.973760', '-6.074017', 147.00, 196.50, 98, 131, 'Matriz 30/11/2026')
+      ON CONFLICT DO NOTHING;
+    `);
+  }
+};
+
+export const getMatrizConvenioConfig = async (anio: number = 2026): Promise<MatrizConvenioConfig> => {
+  await ensureMatrizPnsuSchema();
+  const res = await query('SELECT * FROM matriz_convenio_config WHERE anio = $1 LIMIT 1', [anio]);
+  const r = res.rows[0];
+  return {
+    id: r?.id,
+    anio: r?.anio ?? anio,
+    meta_convenio_m3: parseFloat(r?.meta_convenio_m3) || 6777.9,
+    plazo_ejecucion: r?.plazo_ejecucion || '8 meses (MAY-JUL; AGO-DIC)',
+    num_camiones: Number(r?.num_camiones) || 1,
+    num_zonas: Number(r?.num_zonas) || 6,
+    modalidad: r?.modalidad || 'TERCERIZADA',
+    fecha_inicio: r?.fecha_inicio || '2026-08-31',
+    fecha_corte: r?.fecha_corte || '2026-11-30',
+    surtidor_nombre: r?.surtidor_nombre || 'PTAP San Mateo',
+    surtidor_ubicacion: r?.surtidor_ubicacion || 'Sector Operacional 2 – San Mateo',
+    surtidor_coord_x: r?.surtidor_coord_x || '-76.972879',
+    surtidor_coord_y: r?.surtidor_coord_y || '-6.071229',
+    actividad_operativa:
+      r?.actividad_operativa ||
+      'Meta 228. Actividad Operativa: AOI00108502201 TRANSFERENCIA PARA FINANCIAR LA DISTRIBUCIÓN DE AGUA POTABLE MEDIANTE CAMIONES CISTERNA EN ZONAS DEL ÁMBITO URBANO (EPS MOYOBAMBA S.A.) - Recursos Ordinarios.',
+    updated_at: r?.updated_at,
+  };
+};
+
+export const updateMatrizConvenioConfig = async (
+  anio: number,
+  data: Partial<MatrizConvenioConfig>,
+  userEmail: string = 'ADMIN'
+): Promise<MatrizConvenioConfig> => {
+  await ensureMatrizPnsuSchema();
+  const current = await getMatrizConvenioConfig(anio);
+  const res = await query(
+    `INSERT INTO matriz_convenio_config (
+      anio, meta_convenio_m3, plazo_ejecucion, num_camiones, num_zonas, modalidad,
+      fecha_inicio, fecha_corte, surtidor_nombre, surtidor_ubicacion, surtidor_coord_x, surtidor_coord_y,
+      actividad_operativa, updated_at, updated_by
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,CURRENT_TIMESTAMP,$14)
+    ON CONFLICT (anio) DO UPDATE SET
+      meta_convenio_m3 = EXCLUDED.meta_convenio_m3,
+      plazo_ejecucion = EXCLUDED.plazo_ejecucion,
+      num_camiones = EXCLUDED.num_camiones,
+      num_zonas = EXCLUDED.num_zonas,
+      modalidad = EXCLUDED.modalidad,
+      fecha_inicio = EXCLUDED.fecha_inicio,
+      fecha_corte = EXCLUDED.fecha_corte,
+      surtidor_nombre = EXCLUDED.surtidor_nombre,
+      surtidor_ubicacion = EXCLUDED.surtidor_ubicacion,
+      surtidor_coord_x = EXCLUDED.surtidor_coord_x,
+      surtidor_coord_y = EXCLUDED.surtidor_coord_y,
+      actividad_operativa = EXCLUDED.actividad_operativa,
+      updated_at = CURRENT_TIMESTAMP,
+      updated_by = EXCLUDED.updated_by
+    RETURNING *;`,
+    [
+      anio,
+      data.meta_convenio_m3 !== undefined ? Number(data.meta_convenio_m3) : current.meta_convenio_m3,
+      data.plazo_ejecucion ?? current.plazo_ejecucion,
+      data.num_camiones !== undefined ? Number(data.num_camiones) : current.num_camiones,
+      data.num_zonas !== undefined ? Number(data.num_zonas) : current.num_zonas,
+      data.modalidad ?? current.modalidad,
+      data.fecha_inicio ?? current.fecha_inicio,
+      data.fecha_corte ?? current.fecha_corte,
+      data.surtidor_nombre ?? current.surtidor_nombre,
+      data.surtidor_ubicacion ?? current.surtidor_ubicacion,
+      data.surtidor_coord_x ?? current.surtidor_coord_x,
+      data.surtidor_coord_y ?? current.surtidor_coord_y,
+      data.actividad_operativa ?? current.actividad_operativa,
+      userEmail,
+    ]
+  );
+  return { ...res.rows[0], meta_convenio_m3: parseFloat(res.rows[0].meta_convenio_m3) || 6777.9 };
+};
+
+export const getMatrizVolumenes = async (anio: number = 2026): Promise<MatrizVolumenRow[]> => {
+  await ensureMatrizPnsuSchema();
+  const res = await query(
+    `SELECT * FROM matriz_volumen_poblacion WHERE anio = $1 ORDER BY mes_numero DESC, sector ASC`,
+    [anio]
+  );
+  return res.rows.map((r: any) => ({
+    id: r.id,
+    anio: r.anio,
+    mes_numero: Number(r.mes_numero),
+    mes: r.mes,
+    sector: r.sector,
+    coord_x: r.coord_x,
+    coord_y: r.coord_y,
+    meta_m3: parseFloat(r.meta_m3) || 0,
+    ejecutado_m3: parseFloat(r.ejecutado_m3) || 0,
+    hab_programados: Number(r.hab_programados) || 0,
+    hab_atendidos: Number(r.hab_atendidos) || 0,
+    notas: r.notas,
+    updated_at: r.updated_at,
+  }));
+};
+
+export const upsertMatrizVolumen = async (
+  data: {
+    id?: number;
+    anio?: number;
+    mes_numero: number;
+    mes: string;
+    sector: string;
+    coord_x?: string;
+    coord_y?: string;
+    meta_m3: number;
+    ejecutado_m3: number;
+    hab_programados: number;
+    hab_atendidos: number;
+    notas?: string;
+  },
+  userEmail: string = 'ADMIN'
+): Promise<MatrizVolumenRow> => {
+  await ensureMatrizPnsuSchema();
+  const anio = data.anio || 2026;
+  if (data.id) {
+    const res = await query(
+      `UPDATE matriz_volumen_poblacion
+       SET mes_numero = $1, mes = $2, sector = $3, coord_x = $4, coord_y = $5,
+           meta_m3 = $6, ejecutado_m3 = $7, hab_programados = $8, hab_atendidos = $9,
+           notas = $10, updated_at = CURRENT_TIMESTAMP, updated_by = $11
+       WHERE id = $12
+       RETURNING *;`,
+      [
+        Number(data.mes_numero),
+        String(data.mes).toUpperCase().trim(),
+        String(data.sector).trim(),
+        data.coord_x || null,
+        data.coord_y || null,
+        Math.max(0, Number(data.meta_m3) || 0),
+        Math.max(0, Number(data.ejecutado_m3) || 0),
+        Math.max(0, Math.round(Number(data.hab_programados) || 0)),
+        Math.max(0, Math.round(Number(data.hab_atendidos) || 0)),
+        data.notas || null,
+        userEmail,
+        data.id,
+      ]
+    );
+    const r = res.rows[0];
+    return { ...r, meta_m3: parseFloat(r.meta_m3) || 0, ejecutado_m3: parseFloat(r.ejecutado_m3) || 0 };
+  }
+
+  const res = await query(
+    `INSERT INTO matriz_volumen_poblacion
+      (anio, mes_numero, mes, sector, coord_x, coord_y, meta_m3, ejecutado_m3, hab_programados, hab_atendidos, notas, updated_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+     ON CONFLICT (anio, mes_numero, sector) DO UPDATE SET
+       coord_x = EXCLUDED.coord_x,
+       coord_y = EXCLUDED.coord_y,
+       meta_m3 = EXCLUDED.meta_m3,
+       ejecutado_m3 = EXCLUDED.ejecutado_m3,
+       hab_programados = EXCLUDED.hab_programados,
+       hab_atendidos = EXCLUDED.hab_atendidos,
+       notas = EXCLUDED.notas,
+       updated_at = CURRENT_TIMESTAMP,
+       updated_by = EXCLUDED.updated_by
+     RETURNING *;`,
+    [
+      anio,
+      Number(data.mes_numero),
+      String(data.mes).toUpperCase().trim(),
+      String(data.sector).trim(),
+      data.coord_x || null,
+      data.coord_y || null,
+      Math.max(0, Number(data.meta_m3) || 0),
+      Math.max(0, Number(data.ejecutado_m3) || 0),
+      Math.max(0, Math.round(Number(data.hab_programados) || 0)),
+      Math.max(0, Math.round(Number(data.hab_atendidos) || 0)),
+      data.notas || null,
+      userEmail,
+    ]
+  );
+  const r = res.rows[0];
+  return { ...r, meta_m3: parseFloat(r.meta_m3) || 0, ejecutado_m3: parseFloat(r.ejecutado_m3) || 0 };
+};
+
+export const deleteMatrizVolumen = async (id: number) => {
+  await ensureMatrizPnsuSchema();
+  const res = await query('DELETE FROM matriz_volumen_poblacion WHERE id = $1 RETURNING id, sector, mes', [id]);
+  return res.rows[0];
+};
+
 /**
  * Importar Matriz Quincenal PNSU (.xlsx):
  * Extrae automáticamente la sección INDICADOR: EJECUCIÓN PRESUPUESTAL (SOLES)

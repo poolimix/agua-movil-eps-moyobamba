@@ -10,10 +10,10 @@ export default function PresupuestoPage() {
             <span style={{ fontSize: 26 }}>💰</span>
             <div>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900, color: '#0f172a' }}>
-                Gestión de Presupuesto PNSU - Meta 228
+                Presupuesto y Matriz Quincenal PNSU - Meta 228
               </h1>
               <p style={{ margin: '2px 0 0', fontSize: 13, color: '#64748b' }}>
-                Programación financiera en Soles (S/.), registro de gastos devengados y seguimiento de partidas oficiales del Convenio.
+                Gestión CRUD completa de cronograma financiero, partidas de gasto, volúmenes/población por sector y datos oficiales del Convenio.
               </p>
             </div>
           </div>
