@@ -2,9 +2,44 @@ import { Request, Response } from 'express';
 import { query } from '../db';
 import { getConfiguracion } from '../services/configuracion.service';
 
+const ensureCalidadColumns = async () => {
+  await query(`
+    CREATE TABLE IF NOT EXISTS control_calidad (
+      id SERIAL PRIMARY KEY,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS cloro_residual_ppm NUMERIC(5,2) DEFAULT 1.20;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS cloro_recarga_ppm NUMERIC(5,2);
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS turbiedad_ntu NUMERIC(5,2) DEFAULT 1.50;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS turbiedad_recarga_ntu NUMERIC(5,2);
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS surtidor VARCHAR(120) DEFAULT 'SAN MATEO';
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS hora_medicion VARCHAR(20);
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS ph NUMERIC(4,2) DEFAULT 7.20;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS programacion_id INT REFERENCES programaciones(id) ON DELETE SET NULL;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS cisterna_id INT REFERENCES cisternas(id) ON DELETE SET NULL;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS conductor_id INT REFERENCES personal_operativo(id) ON DELETE SET NULL;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS etapa_control TEXT DEFAULT 'CARGA';
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS conductor_nombre TEXT;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS punto_muestreo TEXT DEFAULT 'CISTERNA_SALIDA';
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS sector TEXT;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS aspecto_organoleptico TEXT DEFAULT 'LIMPIDO_INCOLORO';
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS conforme_sanitario BOOLEAN DEFAULT TRUE;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS observaciones TEXT;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS foto_muestra_url TEXT;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS latitud NUMERIC(10, 8);
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS longitud NUMERIC(11, 8);
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS registrado_por VARCHAR(150) DEFAULT 'Operador / Supervisor';
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS fecha_hora TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+    ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS local_id VARCHAR(120);
+  `).catch((e) => {
+    console.warn('Auto-curación control_calidad:', e.message);
+  });
+};
+
 export const getControlesCalidad = async (req: Request, res: Response) => {
   try {
-    const { cisterna_id, programacion_id, fecha_inicio, fecha_fin, limit = 50, offset = 0 } = req.query;
+    await ensureCalidadColumns();
+    const { cisterna_id, programacion_id, fecha_inicio, fecha_fin, limit = 100, offset = 0 } = req.query;
 
     let sql = `
       SELECT 
@@ -59,7 +94,12 @@ export const createControlCalidad = async (req: Request, res: Response) => {
       cisterna_id,
       conductor_nombre,
       cloro_residual_ppm,
+      cloro_recarga_ppm = null,
       turbiedad_ntu,
+      turbiedad_recarga_ntu = null,
+      surtidor = 'SAN MATEO',
+      hora_medicion = null,
+      fecha_hora = null,
       aspecto_organoleptico = 'Aceptable',
       etapa_control = 'CARGA', // 'CARGA', 'RUTA', 'ADICIONAL'
       punto_muestreo = 'Surtidor / Planta de Carga',
@@ -127,33 +167,7 @@ export const createControlCalidad = async (req: Request, res: Response) => {
     }
 
     // Auto-curación de tabla y columnas en control_calidad si faltasen en producción
-    await query(`
-      CREATE TABLE IF NOT EXISTS control_calidad (
-        id SERIAL PRIMARY KEY,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS cloro_residual_ppm NUMERIC(5,2) DEFAULT 1.20;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS turbiedad_ntu NUMERIC(5,2) DEFAULT 1.50;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS ph NUMERIC(4,2) DEFAULT 7.20;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS programacion_id INT REFERENCES programaciones(id) ON DELETE SET NULL;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS cisterna_id INT REFERENCES cisternas(id) ON DELETE SET NULL;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS conductor_id INT REFERENCES personal_operativo(id) ON DELETE SET NULL;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS etapa_control TEXT DEFAULT 'CARGA';
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS conductor_nombre TEXT;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS punto_muestreo TEXT DEFAULT 'CISTERNA_SALIDA';
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS sector TEXT;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS aspecto_organoleptico TEXT DEFAULT 'LIMPIDO_INCOLORO';
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS conforme_sanitario BOOLEAN DEFAULT TRUE;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS observaciones TEXT;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS foto_muestra_url TEXT;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS latitud NUMERIC(10, 8);
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS longitud NUMERIC(11, 8);
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS registrado_por VARCHAR(150) DEFAULT 'Operador / Supervisor';
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS fecha_hora TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
-      ALTER TABLE control_calidad ADD COLUMN IF NOT EXISTS local_id VARCHAR(120);
-    `).catch((e) => {
-      console.warn('Auto-curación control_calidad:', e.message);
-    });
+    await ensureCalidadColumns();
 
     if (finalLocalId) {
       const existingCal = await query('SELECT * FROM control_calidad WHERE local_id = $1 LIMIT 1', [finalLocalId]);
@@ -170,13 +184,22 @@ export const createControlCalidad = async (req: Request, res: Response) => {
       ? String(punto_muestreo).trim()
       : (sector ? `Sector: ${String(sector).trim()}` : 'Surtidor / Planta de Carga');
 
+    const parsedCloroRecarga = cloro_recarga_ppm !== null && cloro_recarga_ppm !== '' && !isNaN(parseFloat(String(cloro_recarga_ppm)))
+      ? parseFloat(String(cloro_recarga_ppm))
+      : null;
+    const parsedTurbRecarga = turbiedad_recarga_ntu !== null && turbiedad_recarga_ntu !== '' && !isNaN(parseFloat(String(turbiedad_recarga_ntu)))
+      ? parseFloat(String(turbiedad_recarga_ntu))
+      : null;
+    const finalFechaHora = fecha_hora ? String(fecha_hora).trim() : null;
+
     const result = await query(`
       INSERT INTO control_calidad (
-        local_id, programacion_id, cisterna_id, conductor_nombre, cloro_residual_ppm, 
-        turbiedad_ntu, aspecto_organoleptico, conforme_sanitario, observaciones, 
-        foto_muestra_url, latitud, longitud, registrado_por, etapa_control, punto_muestreo, sector
+        local_id, programacion_id, cisterna_id, conductor_nombre, cloro_residual_ppm, cloro_recarga_ppm,
+        turbiedad_ntu, turbiedad_recarga_ntu, surtidor, hora_medicion,
+        aspecto_organoleptico, conforme_sanitario, observaciones, 
+        foto_muestra_url, latitud, longitud, registrado_por, etapa_control, punto_muestreo, sector, fecha_hora
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, COALESCE($21::timestamp, CURRENT_TIMESTAMP))
       RETURNING *
     `, [
       finalLocalId,
@@ -184,7 +207,11 @@ export const createControlCalidad = async (req: Request, res: Response) => {
       finalCisternaId,
       finalConductor,
       cloro,
+      parsedCloroRecarga,
       turbiedad,
+      parsedTurbRecarga,
+      surtidor ? String(surtidor).trim() : 'SAN MATEO',
+      hora_medicion ? String(hora_medicion).trim() : null,
       aspecto_organoleptico || 'Aceptable',
       conforme,
       observaciones || '',
@@ -194,7 +221,8 @@ export const createControlCalidad = async (req: Request, res: Response) => {
       registrado_por || 'Operador / Supervisor',
       etapa_control || 'CARGA',
       finalPuntoMuestreo,
-      sector ? String(sector).trim() : null
+      sector ? String(sector).trim() : null,
+      finalFechaHora
     ]);
 
     res.status(201).json({
@@ -230,5 +258,271 @@ export const getCalidadStats = async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('Error al obtener estadísticas de calidad:', error);
     res.status(500).json({ message: 'Error al obtener estadísticas de calidad', error: error.message });
+  }
+};
+
+/**
+ * Consultar planilla diaria de Cloro Residual y Turbidez para una fecha específica (YYYY-MM-DD)
+ */
+export const getPlanillaDiariaCalidad = async (req: Request, res: Response) => {
+  try {
+    await ensureCalidadColumns();
+    const fecha = String(req.query.fecha || '').trim().slice(0, 10);
+    if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+      return res.status(400).json({ message: 'Debe indicar una fecha válida (YYYY-MM-DD).' });
+    }
+
+    const result = await query(
+      `SELECT * FROM control_calidad
+       WHERE TO_CHAR(fecha_hora, 'YYYY-MM-DD') = $1
+       ORDER BY id ASC`,
+      [fecha]
+    );
+
+    res.json({
+      fecha,
+      registros: result.rows,
+    });
+  } catch (error: any) {
+    console.error('Error consultando planilla diaria de calidad:', error);
+    res.status(500).json({ message: 'Error consultando planilla diaria', error: error.message });
+  }
+};
+
+/**
+ * Guardar o actualizar en lote la Planilla Diaria de Cloro Residual y Turbidez (fechas anteriores hasta hoy)
+ * Sin campo de firma del responsable.
+ */
+export const savePlanillaDiariaCalidad = async (req: Request, res: Response) => {
+  try {
+    await ensureCalidadColumns();
+    const { fecha, surtidor = 'SAN MATEO', controlador_campo = 'CARLOS MANUEL DEL AGUILA RIVA', cisterna_id = null, filas = [] } = req.body;
+
+    const fechaStr = String(fecha || '').trim().slice(0, 10);
+    if (!fechaStr || !/^\d{4}-\d{2}-\d{2}$/.test(fechaStr)) {
+      return res.status(400).json({ message: 'Debe seleccionar una fecha válida (YYYY-MM-DD).' });
+    }
+
+    if (!Array.isArray(filas) || filas.length === 0) {
+      return res.status(400).json({ message: 'Debe ingresar al menos un sector en la planilla.' });
+    }
+
+    const config = await getConfiguracion();
+    const guardados: any[] = [];
+
+    for (const fila of filas) {
+      const sectorNombre = String(fila.sector || '').trim();
+      if (!sectorNombre) continue;
+
+      const cloroDescarga = parseFloat(String(fila.cloro_descarga ?? fila.cloro_residual_ppm ?? ''));
+      const cloroRecarga = parseFloat(String(fila.cloro_recarga ?? fila.cloro_recarga_ppm ?? ''));
+      const turbEntrega = parseFloat(String(fila.turbiedad_entrega ?? fila.turbiedad_ntu ?? ''));
+      const turbRecarga = parseFloat(String(fila.turbiedad_recarga ?? fila.turbiedad_recarga_ntu ?? ''));
+
+      // Saltar filas completamente vacías
+      if (isNaN(cloroDescarga) && isNaN(cloroRecarga) && isNaN(turbEntrega) && isNaN(turbRecarga)) {
+        continue;
+      }
+
+      const finalCloro = !isNaN(cloroDescarga) ? cloroDescarga : (!isNaN(cloroRecarga) ? cloroRecarga : 0);
+      const finalCloroRecarga = !isNaN(cloroRecarga) ? cloroRecarga : null;
+      const finalTurb = !isNaN(turbEntrega) ? turbEntrega : (!isNaN(turbRecarga) ? turbRecarga : 0);
+      const finalTurbRecarga = !isNaN(turbRecarga) ? turbRecarga : null;
+
+      // Según formato oficial: LMP Cloro (0.5 a 5.0 mg/L) y VMP Turbidez (<= 5.00 UNT)
+      const cloroMaxLmp = Math.max(5.0, Number(config.cloro_max_ppm) || 5.0);
+      const cloroOk = finalCloro >= (Number(config.cloro_min_ppm) || 0.5) && finalCloro <= cloroMaxLmp;
+      const turbOk = finalTurb <= (Number(config.turbiedad_max_ntu) || 5.0);
+      const conforme = cloroOk && turbOk;
+
+      const horaClean = String(fila.hora || '08:00').trim();
+      const horaMatch = horaClean.match(/^(\d{1,2}):(\d{2})/);
+      const horaIso = horaMatch
+        ? `${horaMatch[1].padStart(2, '0')}:${horaMatch[2]}:00`
+        : '08:00:00';
+      const fechaHoraTs = `${fechaStr} ${horaIso}`;
+
+      const operador = String(fila.operador || controlador_campo || 'CARLOS MANUEL DEL AGUILA RIVA').trim();
+      const surtidorRow = String(fila.surtidor || surtidor || 'SAN MATEO').trim();
+      const obs = String(fila.observaciones || '').trim();
+      const localKey = `planilla-${fechaStr}-${sectorNombre.toUpperCase().replace(/\s+/g, '_')}`;
+
+      // Actualizar si ya existe (por id o por fecha + sector)
+      let existingId: number | null = fila.id ? Number(fila.id) : null;
+      if (!existingId) {
+        const exRes = await query(
+          `SELECT id FROM control_calidad
+           WHERE local_id = $1 OR (TO_CHAR(fecha_hora, 'YYYY-MM-DD') = $2 AND UPPER(TRIM(COALESCE(sector, ''))) = UPPER(TRIM($3)))
+           LIMIT 1`,
+          [localKey, fechaStr, sectorNombre]
+        );
+        if (exRes.rows.length > 0) existingId = exRes.rows[0].id;
+      }
+
+      if (existingId) {
+        const upd = await query(
+          `UPDATE control_calidad
+           SET cloro_residual_ppm = $1,
+               cloro_recarga_ppm = $2,
+               turbiedad_ntu = $3,
+               turbiedad_recarga_ntu = $4,
+               surtidor = $5,
+               hora_medicion = $6,
+               sector = $7,
+               conductor_nombre = $8,
+               registrado_por = $9,
+               observaciones = $10,
+               conforme_sanitario = $11,
+               punto_muestreo = $12,
+               etapa_control = 'RUTA',
+               fecha_hora = $13::timestamp,
+               cisterna_id = COALESCE($14, cisterna_id)
+           WHERE id = $15
+           RETURNING *`,
+          [
+            finalCloro,
+            finalCloroRecarga,
+            finalTurb,
+            finalTurbRecarga,
+            surtidorRow,
+            horaClean,
+            sectorNombre,
+            operador,
+            controlador_campo || operador,
+            obs,
+            conforme,
+            `Surtidor ${surtidorRow} -> ${sectorNombre}`,
+            fechaHoraTs,
+            cisterna_id ? Number(cisterna_id) : null,
+            existingId,
+          ]
+        );
+        if (upd.rows[0]) guardados.push(upd.rows[0]);
+      } else {
+        const ins = await query(
+          `INSERT INTO control_calidad (
+             local_id, cisterna_id, conductor_nombre, cloro_residual_ppm, cloro_recarga_ppm,
+             turbiedad_ntu, turbiedad_recarga_ntu, surtidor, hora_medicion,
+             aspecto_organoleptico, conforme_sanitario, observaciones,
+             registrado_por, etapa_control, punto_muestreo, sector, fecha_hora
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Límpido / Incoloro',$10,$11,$12,'RUTA',$13,$14,$15::timestamp)
+           RETURNING *`,
+          [
+            localKey,
+            cisterna_id ? Number(cisterna_id) : null,
+            operador,
+            finalCloro,
+            finalCloroRecarga,
+            finalTurb,
+            finalTurbRecarga,
+            surtidorRow,
+            horaClean,
+            conforme,
+            obs,
+            controlador_campo || operador,
+            `Surtidor ${surtidorRow} -> ${sectorNombre}`,
+            sectorNombre,
+            fechaHoraTs,
+          ]
+        );
+        if (ins.rows[0]) guardados.push(ins.rows[0]);
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `✅ Planilla del ${fechaStr} guardada/actualizada (${guardados.length} sectores).`,
+      fecha: fechaStr,
+      count: guardados.length,
+      registros: guardados,
+    });
+  } catch (error: any) {
+    console.error('Error guardando planilla diaria de calidad:', error);
+    res.status(500).json({ message: 'Error al guardar planilla diaria', error: error.message });
+  }
+};
+
+export const updateControlCalidad = async (req: Request, res: Response) => {
+  try {
+    await ensureCalidadColumns();
+    const id = parseInt(String(req.params.id), 10);
+    const {
+      cloro_residual_ppm,
+      cloro_recarga_ppm,
+      turbiedad_ntu,
+      turbiedad_recarga_ntu,
+      surtidor,
+      hora_medicion,
+      sector,
+      conductor_nombre,
+      registrado_por,
+      observaciones,
+      fecha_hora,
+    } = req.body;
+
+    const cloro = parseFloat(String(cloro_residual_ppm));
+    const turb = parseFloat(String(turbiedad_ntu));
+    const config = await getConfiguracion();
+    const cloroMaxLmp = Math.max(5.0, Number(config.cloro_max_ppm) || 5.0);
+    const conforme =
+      !isNaN(cloro) && !isNaN(turb)
+        ? cloro >= (Number(config.cloro_min_ppm) || 0.5) && cloro <= cloroMaxLmp && turb <= (Number(config.turbiedad_max_ntu) || 5.0)
+        : true;
+
+    const result = await query(
+      `UPDATE control_calidad
+       SET cloro_residual_ppm = COALESCE($1, cloro_residual_ppm),
+           cloro_recarga_ppm = $2,
+           turbiedad_ntu = COALESCE($3, turbiedad_ntu),
+           turbiedad_recarga_ntu = $4,
+           surtidor = COALESCE($5, surtidor),
+           hora_medicion = COALESCE($6, hora_medicion),
+           sector = COALESCE($7, sector),
+           conductor_nombre = COALESCE($8, conductor_nombre),
+           registrado_por = COALESCE($9, registrado_por),
+           observaciones = COALESCE($10, observaciones),
+           conforme_sanitario = $11,
+           fecha_hora = COALESCE($12::timestamp, fecha_hora)
+       WHERE id = $13
+       RETURNING *`,
+      [
+        !isNaN(cloro) ? cloro : null,
+        cloro_recarga_ppm !== undefined && cloro_recarga_ppm !== '' ? parseFloat(String(cloro_recarga_ppm)) : null,
+        !isNaN(turb) ? turb : null,
+        turbiedad_recarga_ntu !== undefined && turbiedad_recarga_ntu !== '' ? parseFloat(String(turbiedad_recarga_ntu)) : null,
+        surtidor || null,
+        hora_medicion || null,
+        sector || null,
+        conductor_nombre || null,
+        registrado_por || null,
+        observaciones ?? null,
+        conforme,
+        fecha_hora || null,
+        id,
+      ]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Registro de calidad no encontrado.' });
+    }
+
+    res.json({ success: true, message: '✅ Control de calidad actualizado.', control: result.rows[0] });
+  } catch (error: any) {
+    console.error('Error actualizando control de calidad:', error);
+    res.status(500).json({ message: 'Error al actualizar control de calidad', error: error.message });
+  }
+};
+
+export const deleteControlCalidad = async (req: Request, res: Response) => {
+  try {
+    const id = parseInt(String(req.params.id), 10);
+    const result = await query('DELETE FROM control_calidad WHERE id = $1 RETURNING id', [id]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Registro de calidad no encontrado.' });
+    }
+    res.json({ success: true, message: '✅ Registro eliminado.', id });
+  } catch (error: any) {
+    console.error('Error eliminando control de calidad:', error);
+    res.status(500).json({ message: 'Error al eliminar control de calidad', error: error.message });
   }
 };

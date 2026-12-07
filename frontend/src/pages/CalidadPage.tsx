@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
 import Pagination from '../components/Pagination';
 import api from '../config/api';
-import { dialogAlert } from '../context/DialogContext';
+import { dialogAlert, dialogConfirm } from '../context/DialogContext';
+import PlanillaCloroTurbidezModal from '../components/calidad/PlanillaCloroTurbidezModal';
 import './Modules.css';
 
 interface ControlCalidad {
@@ -12,7 +13,11 @@ interface ControlCalidad {
   cisterna_placa?: string;
   conductor_nombre?: string;
   cloro_residual_ppm: number;
+  cloro_recarga_ppm?: number | null;
   turbiedad_ntu: number;
+  turbiedad_recarga_ntu?: number | null;
+  surtidor?: string | null;
+  hora_medicion?: string | null;
   aspecto_organoleptico: string;
   conforme_sanitario: boolean;
   etapa_control?: string; // 'CARGA', 'RUTA', 'ADICIONAL'
@@ -41,6 +46,8 @@ export default function CalidadPage() {
   const [programaciones, setProgramaciones] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [planillaOpen, setPlanillaOpen] = useState(false);
+  const [planillaFecha, setPlanillaFecha] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
 
   // Pagination state
@@ -273,6 +280,34 @@ export default function CalidadPage() {
     }
   };
 
+  const handleDeleteControl = async (c: ControlCalidad) => {
+    const ok = await dialogConfirm({
+      title: 'Eliminar Registro Sanitario',
+      message: `¿Desea eliminar el registro de ${c.sector || c.punto_muestreo || 'este control'}?`,
+      type: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/calidad/calidad/${c.id}`);
+      fetchData();
+    } catch (err: any) {
+      dialogAlert({
+        title: 'Error',
+        message: err.response?.data?.message || 'No se pudo eliminar el registro.',
+        type: 'danger',
+      });
+    }
+  };
+
+  const handleEditFechaInPlanilla = (fechaHora: string) => {
+    const d = new Date(fechaHora);
+    const iso = !isNaN(d.getTime())
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      : String(fechaHora || '').slice(0, 10);
+    setPlanillaFecha(iso || undefined);
+    setPlanillaOpen(true);
+  };
+
   const getCloroBadge = (cloro: number) => {
     const val = Number(cloro);
     const isOptimo = val >= configCalidad.cloro_min_ppm && val <= configCalidad.cloro_max_ppm;
@@ -391,6 +426,29 @@ export default function CalidadPage() {
               title="Configurar Límite Máximo Permisible (LMP) de Turbiedad y Cloro Residual"
             >
               <span>⚙️ Parámetros Normativos (Turbiedad ≤ {configCalidad.turbiedad_max_ntu} NTU)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlanillaFecha(undefined);
+                setPlanillaOpen(true);
+              }}
+              style={{
+                background: '#059669',
+                color: '#ffffff',
+                border: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '10px 16px',
+                borderRadius: 10,
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+              title="Subir o actualizar formatos diarios de Cloro Residual y Turbidez desde fechas anteriores hasta hoy"
+            >
+              <span>📋 Planilla Cloro y Turbidez (Fechas)</span>
             </button>
             <button 
               type="button" 
@@ -677,6 +735,7 @@ export default function CalidadPage() {
                     <th>CLORO RESIDUAL</th>
                     <th>TURBIEDAD Y ASPECTO</th>
                     <th style={{ whiteSpace: 'nowrap' }}>ESTADO / SUPERVISOR</th>
+                    <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>ACCIONES</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -690,27 +749,45 @@ export default function CalidadPage() {
                         </div>
                         <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
                           🕒{' '}
-                          {isNaN(new Date(c.fecha_hora).getTime())
+                          {c.hora_medicion
+                            ? c.hora_medicion
+                            : isNaN(new Date(c.fecha_hora).getTime())
                             ? ''
                             : new Date(c.fecha_hora).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}
                         </div>
                       </td>
                       <td>
                         {getEtapaBadge(c.etapa_control)}
-                        <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>
-                          📍 {c.punto_muestreo || 'Punto de entrega'}
+                        <div style={{ fontSize: 11.5, color: '#0f172a', fontWeight: 700, marginTop: 3 }}>
+                          📍 {c.sector || c.punto_muestreo || 'Punto de entrega'}
                         </div>
+                        {c.surtidor && (
+                          <div style={{ fontSize: 10.5, color: '#64748b' }}>Surtidor: {c.surtidor}</div>
+                        )}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <div style={{ fontWeight: 700, color: '#0284c7', fontSize: 12.5 }}>🚛 {c.cisterna_placa || 'Cisterna General'}</div>
                         <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{c.conductor_nombre || 'Conductor asignado'}</div>
                       </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{getCloroBadge(c.cloro_residual_ppm)}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div>{getCloroBadge(c.cloro_residual_ppm)}</div>
+                        {c.cloro_recarga_ppm !== null && c.cloro_recarga_ppm !== undefined && (
+                          <div style={{ fontSize: 10.5, color: '#0369a1', marginTop: 3, fontWeight: 600 }}>
+                            Recarga: {Number(c.cloro_recarga_ppm).toFixed(2)} mg/L
+                          </div>
+                        )}
+                      </td>
                       <td>
                         <div>{getTurbiedadBadge(c.turbiedad_ntu)}</div>
-                        <div style={{ fontSize: 11, color: '#475569', marginTop: 3 }}>
-                          💧 {c.aspecto_organoleptico}
-                        </div>
+                        {c.turbiedad_recarga_ntu !== null && c.turbiedad_recarga_ntu !== undefined ? (
+                          <div style={{ fontSize: 10.5, color: '#4338ca', marginTop: 3, fontWeight: 600 }}>
+                            Recarga: {Number(c.turbiedad_recarga_ntu).toFixed(2)} UNT
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: 11, color: '#475569', marginTop: 3 }}>
+                            💧 {c.aspecto_organoleptico}
+                          </div>
+                        )}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {c.conforme_sanitario ? (
@@ -727,6 +804,24 @@ export default function CalidadPage() {
                         <div style={{ fontSize: 10.5, color: '#64748b', marginTop: 3 }}>
                           👤 {c.registrado_por}
                         </div>
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleEditFechaInPlanilla(c.fecha_hora)}
+                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 6, padding: '4px 8px', cursor: 'pointer', marginRight: 6, fontSize: 12 }}
+                          title="Editar / actualizar planilla de esta fecha"
+                        >
+                          ✏️
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteControl(c)}
+                          style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6, padding: '4px 8px', cursor: 'pointer', fontSize: 12 }}
+                          title="Eliminar registro"
+                        >
+                          🗑️
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -745,6 +840,15 @@ export default function CalidadPage() {
             </>
           )}
         </div>
+
+        {/* Modal Planilla Diaria de Cloro Residual y Turbidez (Fechas anteriores hasta hoy) */}
+        <PlanillaCloroTurbidezModal
+          isOpen={planillaOpen}
+          initialFecha={planillaFecha}
+          cisternas={cisternas}
+          onClose={() => setPlanillaOpen(false)}
+          onSaved={fetchData}
+        />
 
         {/* Modal Nuevo Test */}
         {modalOpen && (
