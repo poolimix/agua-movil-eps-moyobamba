@@ -612,43 +612,76 @@ export default function BeneficiariosPage() {
           ) : null}
         </div>
 
-        {/* Badge Dinámico de Cantidad y Dotación Hídrica */}
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
+        {/* Badge Dinámico de Cantidad de Beneficiarios y Habitantes */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, marginLeft: 'auto' }}>
           {selectedSector ? (
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                background: '#eff6ff',
-                border: '1px solid #bfdbfe',
-                padding: '6px 14px',
-                borderRadius: 8,
-                fontSize: 12.5,
-              }}
-            >
-              <span style={{ color: '#1e40af', fontWeight: 800 }}>📍 {selectedSector}:</span>
-              <strong style={{ fontSize: 13.5, color: '#1d4ed8' }}>
-                {filtered.length} {filtered.length === 1 ? 'familia' : 'familias'}
-              </strong>
-              <span style={{ color: '#3b82f6', fontWeight: 700 }}>
-                • {totalHabitantesFiltrados} hab. ({totalM3Filtrados} m³ / {totalLitrosFiltrados.toLocaleString('es-PE')} Lts)
-              </span>
-            </div>
+            <>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  padding: '5px 14px',
+                  borderRadius: 8,
+                  fontSize: 12.5,
+                }}
+              >
+                <span style={{ color: '#1e40af', fontWeight: 800 }}>📍 {selectedSector}:</span>
+                <strong style={{ fontSize: 13, color: '#1d4ed8' }}>
+                  Total: {filtered.length.toLocaleString('es-PE')} {filtered.length === 1 ? 'beneficiario' : 'beneficiarios'}
+                </strong>
+              </div>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  background: '#f0fdf4',
+                  border: '1px solid #bbf7d0',
+                  padding: '4px 14px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  color: '#15803d',
+                  fontWeight: 700,
+                }}
+              >
+                <span>👥 Total: {totalHabitantesFiltrados.toLocaleString('es-PE')} {totalHabitantesFiltrados === 1 ? 'habitante' : 'habitantes'}</span>
+                <span style={{ color: '#047857', fontWeight: 600 }}>
+                  ({totalM3Filtrados} m³ / {totalLitrosFiltrados.toLocaleString('es-PE')} Lts)
+                </span>
+              </div>
+            </>
           ) : (
-            <span
-              className="badge-count"
-              style={{
-                background: '#f1f5f9',
-                color: '#334155',
-                fontWeight: 700,
-                padding: '6px 14px',
-                borderRadius: 8,
-                fontSize: 12.5,
-              }}
-            >
-              Total: {filtered.length} beneficiarios
-            </span>
+            <>
+              <span
+                className="badge-count"
+                style={{
+                  background: '#f1f5f9',
+                  color: '#334155',
+                  fontWeight: 700,
+                  padding: '5px 14px',
+                  borderRadius: 8,
+                  fontSize: 12.5,
+                }}
+              >
+                Total: {filtered.length.toLocaleString('es-PE')} {filtered.length === 1 ? 'beneficiario' : 'beneficiarios'}
+              </span>
+              <span
+                style={{
+                  background: '#f0fdf4',
+                  border: '1px solid #bbf7d0',
+                  color: '#15803d',
+                  fontWeight: 700,
+                  padding: '4px 14px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                }}
+              >
+                👥 Total: {totalHabitantesFiltrados.toLocaleString('es-PE')} {totalHabitantesFiltrados === 1 ? 'habitante' : 'habitantes'}
+              </span>
+            </>
           )}
         </div>
       </div>
