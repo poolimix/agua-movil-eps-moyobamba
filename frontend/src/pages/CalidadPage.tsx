@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Layout from '../components/Layout';
 import Pagination from '../components/Pagination';
-import api from '../config/api';
+import api, { API_BASE_URL } from '../config/api';
 import { dialogAlert, dialogConfirm } from '../context/DialogContext';
 import PlanillaCloroTurbidezModal from '../components/calidad/PlanillaCloroTurbidezModal';
 import './Modules.css';
@@ -48,6 +48,8 @@ export default function CalidadPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [planillaOpen, setPlanillaOpen] = useState(false);
   const [planillaFecha, setPlanillaFecha] = useState<string | undefined>(undefined);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const excelInputRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Pagination state
@@ -299,6 +301,35 @@ export default function CalidadPage() {
     }
   };
 
+  const handleImportExcelCalidad = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    try {
+      setImportingExcel(true);
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await api.post('/calidad/calidad/importar-excel', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      await dialogAlert({
+        title: 'Importación Exitosa',
+        message: res.data?.message || '✅ Registros de cloro y turbidez importados correctamente.',
+        type: 'success',
+      });
+      fetchData();
+    } catch (err: any) {
+      dialogAlert({
+        title: 'Error al importar Excel',
+        message: err.response?.data?.message || 'No se pudo procesar el archivo Excel.',
+        type: 'danger',
+      });
+    } finally {
+      setImportingExcel(false);
+    }
+  };
+
   const handleEditFechaInPlanilla = (fechaHora: string) => {
     const d = new Date(fechaHora);
     const iso = !isNaN(d.getTime())
@@ -426,6 +457,55 @@ export default function CalidadPage() {
               title="Configurar Límite Máximo Permisible (LMP) de Turbiedad y Cloro Residual"
             >
               <span>⚙️ Parámetros Normativos (Turbiedad ≤ {configCalidad.turbiedad_max_ntu} NTU)</span>
+            </button>
+            <input
+              ref={excelInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              style={{ display: 'none' }}
+              onChange={handleImportExcelCalidad}
+            />
+            <a
+              href={`${API_BASE_URL}/api/v1/calidad/calidad/plantilla-excel`}
+              download="PLANTILLA_CLORO_Y_TURBIDEZ_EPS_MOYOBAMBA.xlsx"
+              style={{
+                background: '#f0f9ff',
+                border: '1px solid #bae6fd',
+                color: '#0369a1',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '10px 14px',
+                borderRadius: 10,
+                fontSize: 13,
+                fontWeight: 700,
+                textDecoration: 'none',
+              }}
+              title="Descargar formato Excel oficial de Cloro Residual y Turbidez para llenar múltiples fechas"
+            >
+              <span>📄 Plantilla Excel</span>
+            </a>
+            <button
+              type="button"
+              disabled={importingExcel}
+              onClick={() => excelInputRef.current?.click()}
+              style={{
+                background: '#0d9488',
+                color: '#ffffff',
+                border: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '10px 14px',
+                borderRadius: 10,
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: importingExcel ? 'wait' : 'pointer',
+                opacity: importingExcel ? 0.7 : 1,
+              }}
+              title="Subir archivo Excel lleno con datos de Cloro Residual y Turbidez de varias fechas"
+            >
+              <span>{importingExcel ? '⏳ Importando...' : '📥 Importar Excel'}</span>
             </button>
             <button
               type="button"

@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import * as xlsx from 'xlsx';
 import { query } from '../db';
 import { getConfiguracion } from '../services/configuracion.service';
 
@@ -524,5 +525,273 @@ export const deleteControlCalidad = async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('Error eliminando control de calidad:', error);
     res.status(500).json({ message: 'Error al eliminar control de calidad', error: error.message });
+  }
+};
+
+/**
+ * Descargar plantilla oficial Excel (.xlsx) para carga masiva de Cloro Residual y Turbidez (sin firma)
+ */
+export const descargarPlantillaCalidadExcel = async (_req: Request, res: Response) => {
+  try {
+    const wb = xlsx.utils.book_new();
+
+    const headers = [
+      'FECHA',
+      'HORA',
+      'SECTOR',
+      'SURTIDOR',
+      'CLORO_RECARGA_MGL',
+      'CLORO_DESCARGA_MGL',
+      'TURBIDEZ_RECARGA_UNT',
+      'TURBIDEZ_ENTREGA_UNT',
+      'OPERADOR',
+      'OBSERVACIONES',
+    ];
+
+    const ejemploRows = [
+      ['2026-09-01', '08:40', 'BRISAS DEL MAYO', 'SAN MATEO', 2.90, 0.75, 2.90, 3.24, 'CARLOS MANUEL DEL AGUILA RIVA', ''],
+      ['2026-09-01', '09:30', 'EUCALIPTO', 'SAN MATEO', 2.90, 0.70, 2.90, 3.24, 'CARLOS MANUEL DEL AGUILA RIVA', ''],
+      ['2026-09-01', '11:20', 'SAN BORJA', 'SAN MATEO', 2.90, 0.69, 2.90, 1.75, 'CARLOS MANUEL DEL AGUILA RIVA', ''],
+      ['2026-09-01', '11:50', 'SOL DE INDAÑE', 'SAN MATEO', 2.90, 0.67, 2.90, 1.75, 'CARLOS MANUEL DEL AGUILA RIVA', ''],
+      ['2026-09-01', '14:30', 'SANTIAGO DE 8 VALLES', 'SAN MATEO', 2.90, 0.63, 2.90, 1.75, 'CARLOS MANUEL DEL AGUILA RIVA', ''],
+    ];
+
+    const ws = xlsx.utils.aoa_to_sheet([headers, ...ejemploRows]);
+    ws['!cols'] = [
+      { wch: 14 }, // FECHA
+      { wch: 10 }, // HORA
+      { wch: 24 }, // SECTOR
+      { wch: 16 }, // SURTIDOR
+      { wch: 20 }, // CLORO_RECARGA_MGL
+      { wch: 20 }, // CLORO_DESCARGA_MGL
+      { wch: 22 }, // TURBIDEZ_RECARGA_UNT
+      { wch: 22 }, // TURBIDEZ_ENTREGA_UNT
+      { wch: 30 }, // OPERADOR
+      { wch: 26 }, // OBSERVACIONES
+    ];
+    xlsx.utils.book_append_sheet(wb, ws, 'CLORO_Y_TURBIDEZ');
+
+    const instrucciones = [
+      ['INSTRUCCIONES DE LLENADO - FORMATO DE CLORO RESIDUAL Y TURBIDEZ (EPS MOYOBAMBA)'],
+      [''],
+      ['1. No cambie los nombres de las columnas en la fila 1 de la hoja CLORO_Y_TURBIDEZ.'],
+      ['2. FECHA: Puede ingresarla como YYYY-MM-DD (ej. 2026-09-01) o DD/MM/YYYY (ej. 01/09/2026). Puede agregar todos los días anteriores hasta hoy en el mismo archivo.'],
+      ['3. HORA: Formato 24h (ej. 08:40, 14:30). Si se deja vacía se asignará 08:00.'],
+      ['4. CLORO_RECARGA_MGL y CLORO_DESCARGA_MGL: Valores en mg/L Cl2 (LMP: 0.5 a 5.0 mg/L).'],
+      ['5. TURBIDEZ_RECARGA_UNT y TURBIDEZ_ENTREGA_UNT: Valores en UNT (VMP: <= 5.00 UNT).'],
+      ['6. Si vuelve a subir una FECHA y SECTOR que ya existía en el sistema, se actualizará automáticamente sin crear duplicados.'],
+    ];
+    const wsInfo = xlsx.utils.aoa_to_sheet(instrucciones);
+    wsInfo['!cols'] = [{ wch: 110 }];
+    xlsx.utils.book_append_sheet(wb, wsInfo, 'INSTRUCCIONES');
+
+    const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="PLANTILLA_CLORO_Y_TURBIDEZ_EPS_MOYOBAMBA.xlsx"');
+    res.send(buffer);
+  } catch (error: any) {
+    console.error('Error generando plantilla Excel de calidad:', error);
+    res.status(500).json({ message: 'No se pudo generar la plantilla Excel.', error: error.message });
+  }
+};
+
+/**
+ * Importar masivamente registros de Cloro Residual y Turbidez desde Excel (.xlsx / .xls)
+ */
+export const importarCalidadExcel = async (req: Request, res: Response) => {
+  try {
+    await ensureCalidadColumns();
+    const file = (req as any).file;
+    if (!file || !file.buffer) {
+      return res.status(400).json({ message: 'Debe adjuntar un archivo Excel (.xlsx o .xls).' });
+    }
+
+    const wb = xlsx.read(file.buffer, { type: 'buffer' });
+    const sheetName = wb.SheetNames.find((n) => n.toUpperCase().includes('CLORO')) || wb.SheetNames[0];
+    if (!sheetName) {
+      return res.status(400).json({ message: 'El archivo Excel no contiene hojas válidas.' });
+    }
+
+    const rows: Record<string, any>[] = xlsx.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+    if (!rows || rows.length === 0) {
+      return res.status(400).json({ message: 'La hoja de Excel está vacía.' });
+    }
+
+    const parseFechaIso = (val: any): string | null => {
+      if (val === null || val === undefined || val === '') return null;
+      if (typeof val === 'number' && val > 20000) {
+        // Fecha serial de Excel
+        const d = xlsx.SSF.parse_date_code(val);
+        if (d && d.y && d.m && d.d) {
+          return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+        }
+      }
+      const s = String(val).trim();
+      const isoMatch = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (isoMatch) {
+        return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+      }
+      const dmyMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+      if (dmyMatch) {
+        return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+      }
+      return null;
+    };
+
+    const parseHora = (val: any): string => {
+      if (val === null || val === undefined || val === '') return '08:00';
+      if (typeof val === 'number' && val >= 0 && val < 1) {
+        const totalMin = Math.round(val * 24 * 60);
+        const hh = Math.floor(totalMin / 60) % 24;
+        const mm = totalMin % 60;
+        return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+      }
+      const s = String(val).trim();
+      const m = s.match(/^(\d{1,2}):(\d{2})/);
+      if (m) return `${m[1].padStart(2, '0')}:${m[2]}`;
+      return '08:00';
+    };
+
+    const parseNumOpt = (val: any): number | null => {
+      if (val === null || val === undefined || String(val).trim() === '') return null;
+      const n = parseFloat(String(val).replace(',', '.').replace(/[^0-9.-]/g, ''));
+      return isNaN(n) ? null : n;
+    };
+
+    const getField = (row: Record<string, any>, candidates: string[]) => {
+      const keys = Object.keys(row);
+      for (const c of candidates) {
+        const found = keys.find((k) => k.toUpperCase().replace(/[^A-Z0-9]/g, '') === c.replace(/[^A-Z0-9]/g, ''));
+        if (found !== undefined && row[found] !== '') return row[found];
+      }
+      return '';
+    };
+
+    const config = await getConfiguracion();
+    const cloroMin = Number(config.cloro_min_ppm) || 0.5;
+    const cloroMax = Math.max(5.0, Number(config.cloro_max_ppm) || 5.0);
+    const turbMax = Number(config.turbiedad_max_ntu) || 5.0;
+
+    let insertedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const fechasSet = new Set<string>();
+
+    for (const row of rows) {
+      const fechaIso = parseFechaIso(getField(row, ['FECHA', 'DATE', 'DIA']));
+      const sector = String(getField(row, ['SECTOR', 'ZONA', 'SECTORAAHH']) || '').trim();
+
+      if (!fechaIso || !sector) {
+        skippedCount++;
+        continue;
+      }
+
+      const cloroRec = parseNumOpt(getField(row, ['CLORORECARGAMGL', 'CLORORECARGA', 'RECARGACLORO']));
+      const cloroDesc = parseNumOpt(getField(row, ['CLORODESCARGAMGL', 'CLORODESCARGA', 'CLORORESIDUALPPM', 'DESCARGACLORO', 'CLORO']));
+      const turbRec = parseNumOpt(getField(row, ['TURBIDEZRECARGAUNT', 'TURBIEDADRECARGAUNT', 'TURBIDEZRECARGA', 'PUNTODERECARGA']));
+      const turbEnt = parseNumOpt(getField(row, ['TURBIDEZENTREGAUNT', 'TURBIEDADENTREGAUNT', 'TURBIDEZENTREGA', 'TURBIEDADNTU', 'PUNTODEENTREGA', 'TURBIDEZ', 'TURBIEDAD']));
+
+      if (cloroRec === null && cloroDesc === null && turbRec === null && turbEnt === null) {
+        skippedCount++;
+        continue;
+      }
+
+      const finalCloro = cloroDesc !== null ? cloroDesc : (cloroRec !== null ? cloroRec : 0);
+      const finalTurb = turbEnt !== null ? turbEnt : (turbRec !== null ? turbRec : 0);
+      const conforme = finalCloro >= cloroMin && finalCloro <= cloroMax && finalTurb <= turbMax;
+
+      const hora = parseHora(getField(row, ['HORA', 'TIME']));
+      const surtidor = String(getField(row, ['SURTIDOR', 'FUENTE']) || 'SAN MATEO').trim() || 'SAN MATEO';
+      const operador = String(getField(row, ['OPERADOR', 'NOMBREDELOPERADOR', 'CONTROLADOR', 'CONTROLADORDECAMPO']) || 'CARLOS MANUEL DEL AGUILA RIVA').trim();
+      const observaciones = String(getField(row, ['OBSERVACIONES', 'OBS', 'NOTAS']) || '').trim();
+      const fechaHoraTs = `${fechaIso} ${hora}:00`;
+      const localKey = `planilla-${fechaIso}-${sector.toUpperCase().replace(/\s+/g, '_')}`;
+
+      const exRes = await query(
+        `SELECT id FROM control_calidad
+         WHERE local_id = $1 OR (TO_CHAR(fecha_hora, 'YYYY-MM-DD') = $2 AND UPPER(TRIM(COALESCE(sector, ''))) = UPPER(TRIM($3)))
+         LIMIT 1`,
+        [localKey, fechaIso, sector]
+      );
+
+      if (exRes.rows.length > 0) {
+        await query(
+          `UPDATE control_calidad
+           SET cloro_residual_ppm = $1,
+               cloro_recarga_ppm = $2,
+               turbiedad_ntu = $3,
+               turbiedad_recarga_ntu = $4,
+               surtidor = $5,
+               hora_medicion = $6,
+               sector = $7,
+               conductor_nombre = $8,
+               registrado_por = $9,
+               observaciones = $10,
+               conforme_sanitario = $11,
+               punto_muestreo = $12,
+               etapa_control = 'RUTA',
+               fecha_hora = $13::timestamp
+           WHERE id = $14`,
+          [
+            finalCloro,
+            cloroRec,
+            finalTurb,
+            turbRec,
+            surtidor,
+            hora,
+            sector,
+            operador,
+            operador,
+            observaciones,
+            conforme,
+            `Surtidor ${surtidor} -> ${sector}`,
+            fechaHoraTs,
+            exRes.rows[0].id,
+          ]
+        );
+        updatedCount++;
+      } else {
+        await query(
+          `INSERT INTO control_calidad (
+             local_id, conductor_nombre, cloro_residual_ppm, cloro_recarga_ppm,
+             turbiedad_ntu, turbiedad_recarga_ntu, surtidor, hora_medicion,
+             aspecto_organoleptico, conforme_sanitario, observaciones,
+             registrado_por, etapa_control, punto_muestreo, sector, fecha_hora
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Límpido / Incoloro',$9,$10,$11,'RUTA',$12,$13,$14::timestamp)`,
+          [
+            localKey,
+            operador,
+            finalCloro,
+            cloroRec,
+            finalTurb,
+            turbRec,
+            surtidor,
+            hora,
+            conforme,
+            observaciones,
+            operador,
+            `Surtidor ${surtidor} -> ${sector}`,
+            sector,
+            fechaHoraTs,
+          ]
+        );
+        insertedCount++;
+      }
+
+      fechasSet.add(fechaIso);
+    }
+
+    res.json({
+      success: true,
+      message: `✅ Importación completada: ${insertedCount} nuevos y ${updatedCount} actualizados en ${fechasSet.size} fecha(s).${skippedCount > 0 ? ` (${skippedCount} filas vacías omitidas)` : ''}`,
+      insertedCount,
+      updatedCount,
+      skippedCount,
+      fechasCount: fechasSet.size,
+    });
+  } catch (error: any) {
+    console.error('Error importando Excel de calidad:', error);
+    res.status(500).json({ message: error.message || 'Error al importar el archivo Excel.', error: error.message });
   }
 };
