@@ -4,22 +4,11 @@ import Layout from '../components/Layout';
 import api from '../config/api';
 import FleetLiveMap from '../components/FleetLiveMap';
 import VolumeTripsTrendChart from '../components/dashboard/VolumeTripsTrendChart';
-import SectorCoverageBulletList from '../components/dashboard/SectorCoverageBulletList';
 import SanitaryControlRunChart from '../components/dashboard/SanitaryControlRunChart';
-import ValesRedemptionGauge from '../components/dashboard/ValesRedemptionGauge';
 import { sanitizeOperationalDate, validateDriverAssignmentSanity } from '../utils/dashboardSanitizer';
 import AnalyticsMetasYProyecciones from '../components/dashboard/AnalyticsMetasYProyecciones';
 import ExecutiveAnalyticsShowcase from '../components/dashboard/ExecutiveAnalyticsShowcase';
 import './DashboardPage.css';
-
-interface SectorItem {
-  sector_nombre: string;
-  litros_entregados: number;
-  total_entregas: number;
-  total_beneficiarios: number;
-  meta_litros: number;
-  cumplimiento_pct: number;
-}
 
 interface TendenciaItem {
   fecha: string;
@@ -266,7 +255,6 @@ export default function DashboardPage() {
   };
   const flota = data?.flota || { total: 3, operativas: 2, capacidad_total_litros: 45000, cisternas: [] };
   const cisternasUbicaciones = data?.cisternas_ubicaciones || flota.cisternas || [];
-  const sectores: SectorItem[] = data?.sectores || [];
   const tendencia: TendenciaItem[] = data?.tendencia || [];
   const calidadHistorico: CalidadHistoricoItem[] = data?.calidadHistorico || [];
   const ultimasEntregas: EntregaReciente[] = data?.ultimasEntregas || [];
@@ -544,23 +532,7 @@ export default function DashboardPage() {
             <VolumeTripsTrendChart data={tendenciaSaneada} />
           </div>
 
-          {/* CHART 2: COBERTURA Y CUMPLIMIENTO POR SECTOR (BULLET PROGRESS CON UMBRALES PNSU) */}
-          <div className="chart-panel">
-            <div className="panel-header">
-              <div>
-                <h2 className="panel-title">🏘️ Cobertura y Metas por Sector / AA.HH.</h2>
-                <p className="panel-subtitle">Priorización automática de zonas críticas de menor a mayor avance (PNSU)</p>
-              </div>
-              <span className="badge-pill-cyan">{sectores.length} Sectores</span>
-            </div>
-
-            <SectorCoverageBulletList sectores={sectores} />
-          </div>
-        </div>
-
-        {/* ROW OF SECONDARY ANALYTICS: QUALITY MONITORING RUN CHART + GAUGE VALES */}
-        <div className="analytics-secondary-grid">
-          {/* CHART 3: CONTROL SANITARIO DE CLORACIÓN Y TURBIEDAD (RUN CHART D.S. 031-2010-SA) */}
+          {/* CHART 2: CONTROL SANITARIO DE CLORACIÓN Y TURBIEDAD (RUN CHART D.S. 031-2010-SA) */}
           <div className="chart-panel">
             <div className="panel-header">
               <div>
@@ -580,18 +552,6 @@ export default function DashboardPage() {
               totalConformes={calidad.conformes}
               totalControles={calidad.total_controles}
             />
-          </div>
-
-          {/* CHART 4: MEDIDOR SEMI-DONUT DE VALES & RESUMEN DE COBERTURA */}
-          <div className="chart-panel donut-panel">
-            <div className="panel-header">
-              <div>
-                <h2 className="panel-title">🎟️ Redención de Vales Digitales</h2>
-                <p className="panel-subtitle">Medidor de efectividad de canje en punto de entrega</p>
-              </div>
-            </div>
-
-            <ValesRedemptionGauge vales={vales} />
           </div>
         </div>
 
