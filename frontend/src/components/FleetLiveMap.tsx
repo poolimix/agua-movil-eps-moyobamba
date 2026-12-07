@@ -30,7 +30,7 @@ interface FleetLiveMapProps {
 // Centro de operaciones EPS Moyobamba
 const MOYOBAMBA_CENTER: [number, number] = [-6.03417, -76.97139];
 
-export type MapTileMode = 'HYBRID' | 'STREETS' | 'DARK' | 'OSM';
+export type MapTileMode = 'HYBRID' | 'STREETS' | 'OSM';
 
 export default function FleetLiveMap({
   cisternas = [],
@@ -113,19 +113,6 @@ export default function FleetLiveMap({
       );
       streetsLayer.addTo(map);
       activeTileLayersRef.current = [streetsLayer];
-    } else if (tileMode === 'DARK') {
-      // 🌙 CartoDB Dark Matter (Estilo centro de control nocturno)
-      const darkLayer = L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-        {
-          attribution: '&copy; CARTO &copy; OpenStreetMap contributors',
-          subdomains: 'abcd',
-          maxZoom: 20,
-          maxNativeZoom: 19,
-        }
-      );
-      darkLayer.addTo(map);
-      activeTileLayersRef.current = [darkLayer];
     } else {
       // OpenStreetMap Estándar
       const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -357,13 +344,6 @@ export default function FleetLiveMap({
               onClick={() => setTileMode('STREETS')}
             >
               🗺️ Calles HD
-            </button>
-            <button
-              type="button"
-              className={`btn-tile-mode ${tileMode === 'DARK' ? 'active' : ''}`}
-              onClick={() => setTileMode('DARK')}
-            >
-              🌙 Radar Oscuro
             </button>
           </div>
 
