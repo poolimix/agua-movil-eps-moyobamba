@@ -62,13 +62,34 @@ export default function PublicDashboardPage() {
   const [copiedToast, setCopiedToast] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
+  // Date Range Filter States (Inicio - Fin)
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+  const [hoverDate, setHoverDate] = useState<string | null>(null);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [pickerMonth, setPickerMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const fetchStats = async (isManual = false) => {
+  const fetchStats = async (isManual = false, overrideStart?: string, overrideEnd?: string) => {
     if (isManual) setLoading(true);
     try {
+      const sDate = overrideStart !== undefined ? overrideStart : startDate;
+      const eDate = overrideEnd !== undefined ? overrideEnd : endDate;
+
+      let endpoint = '/dashboard/stats';
+      const params = new URLSearchParams();
+      if (sDate) params.append('fecha_inicio', sDate);
+      if (eDate) params.append('fecha_fin', eDate);
+      if (params.toString()) {
+        endpoint += `?${params.toString()}`;
+      }
+
       // Endpoint público sin requerimiento de autenticación
-      const res = await api.get('/dashboard/stats');
+      const res = await api.get(endpoint);
       setData(res.data);
       setLastUpdated(new Date());
     } catch (err) {
@@ -90,7 +111,136 @@ export default function PublicDashboardPage() {
       fetchStats(false);
     }, 30000);
     return () => clearInterval(interval);
-  }, [autoRefresh]);
+  }, [autoRefresh, startDate, endDate]);
+
+  // Helper date formatter: YYYY-MM-DD to DD/MM/YYYY
+  const formatDisplayDate = (dStr: string) => {
+    if (!dStr) return '';
+    const parts = dStr.split('-');
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    return dStr;
+  };
+
+  const toIsoDate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  const month1Date = new Date(pickerMonth.getFullYear(), pickerMonth.getMonth(), 1);
+  const month2Date = new Date(pickerMonth.getFullYear(), pickerMonth.getMonth() + 1, 1);
+
+  const prevMonth = () => {
+    setPickerMonth(new Date(pickerMonth.getFullYear(), pickerMonth.getMonth() - 1, 1));
+  };
+
+  const nextMonth = () => {
+    setPickerMonth(new Date(pickerMonth.getFullYear(), pickerMonth.getMonth() + 1, 1));
+  };
+
+  const monthNames = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+  ];
+
+  const handleDayClick = (dateStr: string) => {
+    if (!startDate || (startDate && endDate)) {
+      setStartDate(dateStr);
+      setEndDate('');
+      setHoverDate(null);
+    } else if (startDate && !endDate) {
+      if (dateStr < startDate) {
+        setStartDate(dateStr);
+        setEndDate('');
+      } else {
+        setEndDate(dateStr);
+        setHoverDate(null);
+      }
+    }
+  };
+
+  const renderMonthCalendar = (dateObj: Date) => {
+    const year = dateObj.getFullYear();
+    const month = dateObj.getMonth();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const firstDayIndex = (new Date(year, month, 1).getDay() + 6) % 7;
+
+    const days = [];
+    for (let i = 0; i < firstDayIndex; i++) {
+      days.push(<div key={`blank-${i}`} className="cal-cell empty"></div>);
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const monthStr = String(month + 1).padStart(2, '0');
+      const dayStr = String(d).padStart(2, '0');
+      const dateStr = `${year}-${monthStr}-${dayStr}`;
+
+      const isStart = startDate === dateStr;
+      const isEnd = endDate === dateStr;
+      const compDate = endDate || hoverDate;
+      const inRange = Boolean(
+        startDate && compDate &&
+        ((dateStr > startDate && dateStr < compDate) || (dateStr < startDate && dateStr > compDate))
+      );
+
+      let cellClass = 'cal-cell day-num';
+      if (isStart) cellClass += ' range-start';
+      if (isEnd) cellClass += ' range-end';
+      if (inRange) cellClass += ' in-range';
+
+      days.push(
+        <div
+          key={dateStr}
+          className={cellClass}
+          onClick={() => handleDayClick(dateStr)}
+          onMouseEnter={() => {
+            if (startDate && !endDate) {
+              setHoverDate(dateStr);
+            }
+          }}
+        >
+          <span>{d}</span>
+        </div>
+      );
+    }
+
+    return (
+      <div className="single-month-cal">
+        <div className="cal-month-title">
+          {monthNames[month]} {year}
+        </div>
+        <div className="cal-weekdays-row">
+          <span>Lu</span>
+          <span>Ma</span>
+          <span>Mi</span>
+          <span>Ju</span>
+          <span>Vi</span>
+          <span>Sá</span>
+          <span>Do</span>
+        </div>
+        <div className="cal-days-grid">{days}</div>
+      </div>
+    );
+  };
+
+  const applyPreset = (start: string, end: string) => {
+    setStartDate(start);
+    setEndDate(end);
+    setIsPickerOpen(false);
+    fetchStats(true, start, end);
+  };
+
+  const handleApplyFilter = () => {
+    setIsPickerOpen(false);
+    fetchStats(true, startDate, endDate);
+  };
+
+  const handleClearFilter = () => {
+    setStartDate('');
+    setEndDate('');
+    setHoverDate(null);
+    setIsPickerOpen(false);
+    fetchStats(true, '', '');
+  };
+
+  const isFilterActive = Boolean(startDate || endDate);
 
   // Copiar link al portapapeles
   const handleCopyLink = () => {
@@ -224,6 +374,103 @@ export default function PublicDashboardPage() {
           </div>
 
           <div className="inst-banner-right">
+            <div className="date-range-picker-box" style={{ marginBottom: 8 }}>
+              <div
+                className={`date-inputs-trigger ${isPickerOpen ? 'active' : ''} ${isFilterActive ? 'has-filter' : ''}`}
+                onClick={() => setIsPickerOpen(!isPickerOpen)}
+                title="Filtrar por rango de fechas (Inicio y Fin)"
+              >
+                <div className="date-slot">
+                  <span className="slot-label">INICIO</span>
+                  <div className="slot-val-row">
+                    <span className="slot-val">{startDate ? formatDisplayDate(startDate) : 'Seleccionar'}</span>
+                    <span className="cal-icon">📅</span>
+                  </div>
+                </div>
+
+                <div className="slot-divider"></div>
+
+                <div className="date-slot">
+                  <span className="slot-label">FIN</span>
+                  <div className="slot-val-row">
+                    <span className="slot-val">{endDate ? formatDisplayDate(endDate) : 'Seleccionar'}</span>
+                    <span className="cal-icon">📅</span>
+                  </div>
+                </div>
+              </div>
+
+              {isPickerOpen && (
+                <div className="dual-calendar-dropdown">
+                  <div className="cal-dropdown-header">
+                    <button type="button" className="cal-nav-btn prev" onClick={prevMonth} title="Mes anterior">
+                      ‹
+                    </button>
+                    <span className="cal-header-hint">Seleccione fecha inicial (Inicio) y final (Fin)</span>
+                    <button type="button" className="cal-nav-btn next" onClick={nextMonth} title="Mes siguiente">
+                      ›
+                    </button>
+                  </div>
+
+                  <div className="dual-months-wrapper">
+                    {renderMonthCalendar(month1Date)}
+                    {renderMonthCalendar(month2Date)}
+                  </div>
+
+                  <div className="cal-presets-row">
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => {
+                        const hoy = toIsoDate(new Date());
+                        applyPreset(hoy, hoy);
+                      }}
+                    >
+                      Hoy
+                    </button>
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => {
+                        const fin = new Date();
+                        const ini = new Date();
+                        ini.setDate(fin.getDate() - 6);
+                        applyPreset(toIsoDate(ini), toIsoDate(fin));
+                      }}
+                    >
+                      Últimos 7 días
+                    </button>
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => {
+                        const now = new Date();
+                        const ini = new Date(now.getFullYear(), now.getMonth(), 1);
+                        const fin = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+                        applyPreset(toIsoDate(ini), toIsoDate(fin));
+                      }}
+                    >
+                      Este Mes
+                    </button>
+                    <button type="button" className="preset-btn" onClick={handleClearFilter}>Todo el Periodo</button>
+                  </div>
+
+                  <div className="cal-dropdown-footer">
+                    <button type="button" className="btn-cal-clear" onClick={handleClearFilter}>
+                      Limpiar
+                    </button>
+                    <div className="cal-footer-right">
+                      <button type="button" className="btn-cal-cancel" onClick={() => setIsPickerOpen(false)}>
+                        Cerrar
+                      </button>
+                      <button type="button" className="btn-cal-apply" onClick={handleApplyFilter}>
+                        Aplicar Filtro
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <span className="read-only-badge">🔒 Acceso Público • Solo Lectura</span>
             <span className="sync-time-stamp">
               Última actualización: <strong>{lastUpdated.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</strong>
@@ -238,6 +485,42 @@ export default function PublicDashboardPage() {
             </label>
           </div>
         </section>
+
+        {/* BANNER DE FILTRO POR FECHAS ACTIVO */}
+        {isFilterActive && (
+          <section className="period-report-banner" style={{ marginBottom: 20 }}>
+            <div className="report-banner-left">
+              <div className="report-badge-tag">📊 REPORTE ESPECÍFICO POR FECHAS (FILTRO ACTIVO)</div>
+              <h2 className="report-period-title">
+                Periodo Evaluado: <strong>{startDate ? formatDisplayDate(startDate) : 'Histórico'}</strong> al <strong>{endDate ? formatDisplayDate(endDate) : 'Presente'}</strong>
+              </h2>
+              <div className="report-stat-pills">
+                <span className="stat-pill">🚰 Volumen: <strong>{Number(kpis.totalLitros).toLocaleString('es-PE')} L</strong> ({kpis.totalM3} m³)</span>
+                <span className="stat-pill">🚚 Entregas / Viajes: <strong>{kpis.entregasRealizadas}</strong></span>
+                <span className="stat-pill">🧪 Calidad Sanitaria: <strong>{calidad.cumplimiento_pct}% Apto</strong></span>
+              </div>
+            </div>
+
+            <div className="report-banner-actions">
+              <button
+                type="button"
+                className="btn-print-report"
+                onClick={() => window.print()}
+                title="Imprimir o guardar reporte oficial en PDF"
+              >
+                📄 Imprimir / Reporte PDF
+              </button>
+              <button
+                type="button"
+                className="btn-clear-report"
+                onClick={handleClearFilter}
+                title="Quitar filtro y ver periodo completo"
+              >
+                ✖ Quitar Filtro
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* 3. METAS, PROYECCIONES Y EJECUCIÓN PRESUPUESTAL OFICIAL */}
         <AnalyticsMetasYProyecciones
