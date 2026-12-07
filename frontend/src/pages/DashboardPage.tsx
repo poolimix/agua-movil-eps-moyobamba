@@ -39,8 +39,13 @@ export default function DashboardPage() {
   const [endDate, setEndDate] = useState<string>('');
   const [hoverDate, setHoverDate] = useState<string | null>(null);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  // Default to August/September 2026 to match data and current project date
-  const [pickerMonth, setPickerMonth] = useState<Date>(new Date(2026, 7, 1)); // Agosto 2026
+  const [pickerMonth, setPickerMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+
+  const toIsoDate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   useEffect(() => {
     fetchStats();
@@ -395,13 +400,55 @@ export default function DashboardPage() {
                     {renderMonthCalendar(month2Date)}
                   </div>
 
-                  {/* QUICK PRESETS */}
+                  {/* QUICK PRESETS DINÁMICOS */}
                   <div className="cal-presets-row">
-                    <button type="button" className="preset-btn" onClick={() => applyPreset('2026-09-01', '2026-09-02')}>Hoy / Reciente</button>
-                    <button type="button" className="preset-btn" onClick={() => applyPreset('2026-08-26', '2026-09-02')}>Últimos 7 días</button>
-                    <button type="button" className="preset-btn" onClick={() => applyPreset('2026-08-01', '2026-08-31')}>Agosto 2026</button>
-                    <button type="button" className="preset-btn" onClick={() => applyPreset('2026-09-01', '2026-09-30')}>Septiembre 2026</button>
-                    <button type="button" className="preset-btn" onClick={handleClearFilter}>Todo el Periodo</button>
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => {
+                        const hoy = toIsoDate(new Date());
+                        applyPreset(hoy, hoy);
+                      }}
+                    >
+                      Hoy
+                    </button>
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => {
+                        const fin = new Date();
+                        const ini = new Date();
+                        ini.setDate(fin.getDate() - 6);
+                        applyPreset(toIsoDate(ini), toIsoDate(fin));
+                      }}
+                    >
+                      Últimos 7 días
+                    </button>
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => {
+                        const now = new Date();
+                        const ini = new Date(now.getFullYear(), now.getMonth(), 1);
+                        const fin = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+                        applyPreset(toIsoDate(ini), toIsoDate(fin));
+                      }}
+                    >
+                      Este Mes
+                    </button>
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => {
+                        const now = new Date();
+                        const ini = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+                        const fin = new Date(now.getFullYear(), now.getMonth(), 0);
+                        applyPreset(toIsoDate(ini), toIsoDate(fin));
+                      }}
+                    >
+                      Mes Anterior
+                    </button>
+                    <button type="button" className="preset-btn" onClick={handleClearFilter}>Todo el Año</button>
                   </div>
 
                   {/* FOOTER ACTIONS */}
