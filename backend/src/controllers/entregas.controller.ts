@@ -1537,9 +1537,8 @@ export const previewRegularizacionExcel = async (req: Request, res: Response) =>
       return res.status(400).json({ message: 'El archivo Excel no contiene hojas válidas.' });
     }
 
-    const rows: any[][] = xlsx.utils
-      .sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' })
-      .filter((r: any) => Array.isArray(r) && r.some((c: any) => String(c).trim() !== ''));
+    const rows: any[][] = (xlsx.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' }) as any[][])
+      .filter((r) => Array.isArray(r) && r.some((c: any) => String(c).trim() !== ''));
 
     // Consultar volúmenes ya existentes en PostgreSQL por fecha (YYYY-MM-DD)
     const existingRes = await query(`
