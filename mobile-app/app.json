@@ -52,6 +52,12 @@
         }
       ],
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permite seleccionar fotografías de la galería como evidencia de entrega."
+        }
+      ],
+      [
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Permite registrar las coordenadas GPS de la cisterna durante el reparto."

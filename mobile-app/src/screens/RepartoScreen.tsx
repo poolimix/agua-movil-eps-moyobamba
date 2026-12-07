@@ -514,12 +514,13 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
               const dbLocal = await getDatabase();
               for (const b of normalizados) {
                 if (!b.id) continue;
+                const safeDni = b.dni && String(b.dni).trim() ? String(b.dni).trim() : `SIN-DNI-${b.id}`;
                 await dbLocal.runAsync(
                   `INSERT OR REPLACE INTO beneficiarios (id, dni, nombres_apellidos, calle_direccion, sector_aahh, mz, lt, num_miembros, telefono)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                   [
                     b.id,
-                    b.dni || null,
+                    safeDni,
                     b.nombres_apellidos || b.nombres || `Beneficiario #${b.id}`,
                     b.direccion || b.calle_direccion || '-',
                     b.sector_aahh || b.sector || 'Sector Moyobamba',
@@ -1066,10 +1067,15 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
 
   const handlePickPhotoDepositoFromGallery = async () => {
     try {
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permiso requerido', 'Se necesita acceso a la galería para adjuntar la fotografía.');
-        return;
+      // En Android 13+, launchImageLibraryAsync usa el Photo Picker nativo del sistema sin requerir READ_MEDIA_IMAGES
+      if (Platform.OS === 'ios') {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permiso requerido', 'Se necesita acceso a la galería para adjuntar la fotografía.');
+          return;
+        }
+      } else {
+        await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => {});
       }
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -1842,10 +1848,15 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
 
   const handlePickPhotoFromGallery = async () => {
     try {
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permiso requerido', 'Se necesita acceso a la galería para seleccionar la evidencia.');
-        return;
+      // En Android 13+, launchImageLibraryAsync usa el Photo Picker nativo del sistema sin requerir READ_MEDIA_IMAGES
+      if (Platform.OS === 'ios') {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permiso requerido', 'Se necesita acceso a la galería para seleccionar la evidencia.');
+          return;
+        }
+      } else {
+        await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => {});
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -1989,12 +2000,15 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
 
       // Garantizar que el beneficiario exista en la tabla local de SQLite con su nombre y DNI reales
       if (beneficiario?.id) {
+        const safeDni = beneficiario.dni && String(beneficiario.dni).trim()
+          ? String(beneficiario.dni).trim()
+          : `SIN-DNI-${beneficiario.id}`;
         await db.runAsync(
           `INSERT OR REPLACE INTO beneficiarios (id, dni, nombres_apellidos, calle_direccion, sector_aahh, mz, lt, num_miembros, telefono)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             beneficiario.id,
-            beneficiario.dni || null,
+            safeDni,
             beneficiario.nombres_apellidos || beneficiario.nombres || `Beneficiario #${beneficiario.id}`,
             beneficiario.calle_direccion || beneficiario.direccion || '-',
             beneficiario.sector_aahh || beneficiario.sector || 'Sector Moyobamba',
