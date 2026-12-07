@@ -4,6 +4,7 @@ import Pagination from '../components/Pagination';
 import api, { API_BASE_URL } from '../config/api';
 import { dialogConfirm, dialogAlert } from '../context/DialogContext';
 import { imprimirValeSectorUnico } from '../utils/printVouchers';
+import RegularizarHistoricoModal from '../components/entregas/RegularizarHistoricoModal';
 import './Modules.css';
 
 interface Entrega {
@@ -48,6 +49,7 @@ export default function EntregasPage() {
   // Estado para Entrega en Depósito Único por Sector
   const [depositoModalOpen, setDepositoModalOpen] = useState(false);
   const [cierreModalOpen, setCierreModalOpen] = useState(false);
+  const [regularizarModalOpen, setRegularizarModalOpen] = useState(false);
   const [beneficiariosList, setBeneficiariosList] = useState<any[]>([]);
   const [programacionesList, setProgramacionesList] = useState<any[]>([]);
   const [sectorDeposito, setSectorDeposito] = useState('');
@@ -724,6 +726,24 @@ export default function EntregasPage() {
           <button
             type="button"
             className="btn-primary"
+            onClick={() => setRegularizarModalOpen(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              background: '#0d9488',
+              borderColor: '#0d9488',
+              borderRadius: 10,
+              padding: '8px 12px',
+              fontWeight: 700,
+            }}
+            title="Importar días pasados desde FACTURACION DE AGUA.xlsx o revertir lotes importados"
+          >
+            📥 Regularizar
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
             onClick={() => setCierreModalOpen(true)}
             style={{
               display: 'inline-flex',
@@ -732,12 +752,12 @@ export default function EntregasPage() {
               background: '#16a34a',
               borderColor: '#16a34a',
               borderRadius: 10,
-              padding: '8px 14px',
+              padding: '8px 12px',
               fontWeight: 700,
               boxShadow: '0 2px 6px rgba(22,163,74,0.2)',
             }}
           >
-            ✅ Cierre de Jornada
+            ✅ Cierre
           </button>
           <button
             type="button"
@@ -750,12 +770,12 @@ export default function EntregasPage() {
               background: '#0284c7',
               borderColor: '#0284c7',
               borderRadius: 10,
-              padding: '8px 14px',
+              padding: '8px 12px',
               fontWeight: 700,
               boxShadow: '0 2px 6px rgba(2,132,199,0.2)',
             }}
           >
-            🚰 Depósito por Sector
+            🚰 Depósito
           </button>
           <button
             className="btn-secondary"
@@ -2012,6 +2032,12 @@ export default function EntregasPage() {
           </div>
         );
       })()}
+      {/* MODAL REGULARIZACIÓN HISTÓRICA DE ENTREGAS Y REVERSIÓN */}
+      <RegularizarHistoricoModal
+        isOpen={regularizarModalOpen}
+        onClose={() => setRegularizarModalOpen(false)}
+        onCompleted={fetchEntregas}
+      />
     </Layout>
   );
 }

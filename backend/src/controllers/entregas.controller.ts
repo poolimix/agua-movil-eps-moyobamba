@@ -1504,5 +1504,392 @@ export const actualizarLoteDepositoSector = async (req: Request, res: Response) 
   }
 };
 
+// =========================================================================
+// REGULARIZACIÓN HISTÓRICA DE ENTREGAS DESDE EXCEL (FACTURACIÓN DE AGUA)
+// CON VISTA PREVIA POR DÍA Y REVERSIÓN SEGURA (SIN TOCAR ENTREGAS REALES)
+// =========================================================================
+
+const normalizarSectorClave = (s: string): string => {
+  const t = String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  if (t.includes('brisa')) return 'BRISAS DEL MAYO';
+  if (t.includes('eucalipt')) return 'LOS EUCALIPTOS';
+  if (t.includes('indane') || t.includes('sol')) return 'SOL DE INDAÑE';
+  if (t.includes('santiago') || t.includes('santigo') || t.includes('8 valle')) return 'SANTIAGO 8 VALLES';
+  if (t.includes('borja')) return 'SAN BORJA';
+  if (t.includes('lorenzo')) return 'SAN LORENZO';
+  return String(s || '').trim().toUpperCase();
+};
+
+export const previewRegularizacionExcel = async (req: Request, res: Response) => {
+  try {
+    const file = (req as any).file;
+    if (!file || !file.buffer) {
+      return res.status(400).json({ message: 'Debe adjuntar el archivo Excel (ej. FACTURACION DE AGUA.xlsx).' });
+    }
+
+    const wb = xlsx.read(file.buffer, { type: 'buffer' });
+    const sheetName = wb.SheetNames[0];
+    if (!sheetName) {
+      return res.status(400).json({ message: 'El archivo Excel no contiene hojas válidas.' });
+    }
+
+    const rows: any[][] = xlsx.utils
+      .sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' })
+      .filter((r: any) => Array.isArray(r) && r.some((c: any) => String(c).trim() !== ''));
+
+    // Consultar volúmenes ya existentes en PostgreSQL por fecha (YYYY-MM-DD)
+    const existingRes = await query(`
+      SELECT
+        COALESCE(
+          NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''),
+          TO_CHAR(fecha_hora, 'YYYY-MM-DD')
+        ) as fecha_iso,
+        COALESCE(SUM(litros_entregados), 0) as total_litros,
+        COUNT(*) as total_registros,
+        COUNT(CASE WHEN lote_deposito_id LIKE 'IMP-HIST-%' THEN 1 END) as reg_importados
+      FROM entregas_agua
+      GROUP BY 1
+    `);
+
+    const prodByDate = new Map<string, { m3: number; count: number; importados: number }>();
+    const prodByMonth = new Map<string, number>();
+    let totalSistemaM3 = 0;
+
+    for (const r of existingRes.rows) {
+      const f = String(r.fecha_iso || '').slice(0, 10);
+      if (!f) continue;
+      const m3 = Number(((parseFloat(r.total_litros) || 0) / 1000).toFixed(2));
+      totalSistemaM3 += m3;
+      prodByDate.set(f, {
+        m3,
+        count: parseInt(r.total_registros, 10) || 0,
+        importados: parseInt(r.reg_importados, 10) || 0,
+      });
+      const ym = f.slice(0, 7);
+      prodByMonth.set(ym, Number(((prodByMonth.get(ym) || 0) + m3).toFixed(2)));
+    }
+
+    const monthNameToNum: Record<string, string> = {
+      ENERO: '01',
+      FEBRERO: '02',
+      MARZO: '03',
+      ABRIL: '04',
+      MAYO: '05',
+      JUNIO: '06',
+      JULIO: '07',
+      AGOSTO: '08',
+      SETIEMBRE: '09',
+      SEPTIEMBRE: '09',
+      OCTUBRE: '10',
+      NOVIEMBRE: '11',
+      DICIEMBRE: '12',
+    };
+
+    let currentYm: string | null = null;
+    let currentMonthLabel = '';
+    let dayCols: Array<{ col: number; day: number }> = [];
+    const daysMap = new Map<
+      string,
+      {
+        fecha: string;
+        mes: string;
+        mesLabel: string;
+        totalExcelM3: number;
+        sectores: Array<{ sector: string; m3: number }>;
+      }
+    >();
+
+    for (const row of rows) {
+      const firstNonEmptyIdx = row.findIndex((c) => String(c).trim() !== '');
+      if (firstNonEmptyIdx === -1) continue;
+      const textCell = String(row[firstNonEmptyIdx] || '').trim();
+      const upper = textCell.toUpperCase();
+
+      // Detectar cabecera de mes (ej. "SETIEMBRE - 2026 (Distribución Volumétrica en m3)")
+      const foundMonth = Object.keys(monthNameToNum).find((m) => upper.startsWith(m));
+      if (foundMonth && (upper.includes('202') || upper.includes('DISTRIBUCI'))) {
+        const yearMatch = upper.match(/(202\d)/);
+        const yearStr = yearMatch ? yearMatch[1] : '2026';
+        currentYm = `${yearStr}-${monthNameToNum[foundMonth]}`;
+        currentMonthLabel = `${foundMonth} ${yearStr}`;
+        dayCols = [];
+        continue;
+      }
+
+      // Detectar cabecera de días ("Sectores", 1, 2, 3...)
+      if (upper === 'SECTORES' || upper === 'SECTOR') {
+        dayCols = [];
+        for (let c = firstNonEmptyIdx + 1; c < row.length; c++) {
+          const dNum = parseInt(String(row[c]), 10);
+          if (!isNaN(dNum) && dNum >= 1 && dNum <= 31) {
+            dayCols.push({ col: c, day: dNum });
+          }
+        }
+        continue;
+      }
+
+      if (!currentYm || dayCols.length === 0 || upper.startsWith('TOTAL')) continue;
+
+      const secNorm = normalizarSectorClave(textCell);
+      for (const dc of dayCols) {
+        const val = parseFloat(String(row[dc.col]).replace(',', '.'));
+        if (isNaN(val) || val <= 0) continue;
+
+        const fechaIso = `${currentYm}-${String(dc.day).padStart(2, '0')}`;
+        if (!daysMap.has(fechaIso)) {
+          daysMap.set(fechaIso, {
+            fecha: fechaIso,
+            mes: currentYm,
+            mesLabel: currentMonthLabel,
+            totalExcelM3: 0,
+            sectores: [],
+          });
+        }
+        const entry = daysMap.get(fechaIso)!;
+        entry.totalExcelM3 = Number((entry.totalExcelM3 + val).toFixed(2));
+        entry.sectores.push({ sector: secNorm, m3: Number(val.toFixed(2)) });
+      }
+    }
+
+    const dias = Array.from(daysMap.values())
+      .sort((a, b) => a.fecha.localeCompare(b.fecha))
+      .map((d) => {
+        const prod = prodByDate.get(d.fecha);
+        return {
+          ...d,
+          yaRegistradoM3: prod ? prod.m3 : 0,
+          yaRegistradoCount: prod ? prod.count : 0,
+          tieneImportados: prod ? prod.importados > 0 : false,
+          yaTieneEntregas: Boolean(prod && prod.m3 > 0.01),
+        };
+      });
+
+    // Resumen agrupado por mes
+    const mesesMap = new Map<string, { mes: string; mesLabel: string; excelM3: number; sistemaM3: number; diasExcel: number; diasSinRegistro: number }>();
+    for (const d of dias) {
+      if (!mesesMap.has(d.mes)) {
+        mesesMap.set(d.mes, {
+          mes: d.mes,
+          mesLabel: d.mesLabel,
+          excelM3: 0,
+          sistemaM3: prodByMonth.get(d.mes) || 0,
+          diasExcel: 0,
+          diasSinRegistro: 0,
+        });
+      }
+      const m = mesesMap.get(d.mes)!;
+      m.excelM3 = Number((m.excelM3 + d.totalExcelM3).toFixed(2));
+      m.diasExcel++;
+      if (!d.yaTieneEntregas) m.diasSinRegistro++;
+    }
+
+    res.json({
+      success: true,
+      totalSistemaActualM3: Number(totalSistemaM3.toFixed(2)),
+      resumenMeses: Array.from(mesesMap.values()).sort((a, b) => a.mes.localeCompare(b.mes)),
+      dias,
+    });
+  } catch (error: any) {
+    console.error('Error en previewRegularizacionExcel:', error);
+    res.status(500).json({ message: 'No se pudo leer el archivo Excel.', error: error.message });
+  }
+};
+
+export const aplicarRegularizacionHistorica = async (req: Request, res: Response) => {
+  try {
+    const { diasSeleccionados = [] } = req.body;
+    if (!Array.isArray(diasSeleccionados) || diasSeleccionados.length === 0) {
+      return res.status(400).json({ message: 'Debe seleccionar al menos un día para regularizar.' });
+    }
+
+    // Obtener un beneficiario representante por cada sector + programación y cisterna por defecto
+    const bensRes = await query(`SELECT id, COALESCE(sector_aahh, sector, '') as sector FROM beneficiarios ORDER BY id ASC`);
+    const benBySector = new Map<string, number>();
+    let fallbackBenId: number | null = bensRes.rows[0]?.id || null;
+    for (const b of bensRes.rows) {
+      const key = normalizarSectorClave(b.sector);
+      if (key && !benBySector.has(key)) {
+        benBySector.set(key, b.id);
+      }
+    }
+
+    if (!fallbackBenId) {
+      return res.status(400).json({ message: 'No existen beneficiarios registrados para vincular las entregas.' });
+    }
+
+    const progRes = await query(`SELECT id, cisterna_id, conductor_id FROM programaciones ORDER BY id DESC LIMIT 1`);
+    const defaultProgId = progRes.rows[0]?.id || 1;
+    const defaultCisternaId = progRes.rows[0]?.cisterna_id || 1;
+    const defaultConductorId = progRes.rows[0]?.conductor_id || 1;
+
+    const batchLoteId = `IMP-HIST-${Date.now()}`;
+    let insertedCount = 0;
+    let skippedCount = 0;
+    let totalLitrosInsertados = 0;
+
+    for (const dia of diasSeleccionados) {
+      const fechaIso = String(dia.fecha || '').slice(0, 10);
+      if (!fechaIso || !/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) continue;
+      const sectores: Array<{ sector: string; m3: number }> = Array.isArray(dia.sectores) ? dia.sectores : [];
+
+      for (const s of sectores) {
+        const secNorm = normalizarSectorClave(s.sector);
+        const m3 = parseFloat(String(s.m3));
+        if (!secNorm || isNaN(m3) || m3 <= 0) continue;
+
+        const litros = Number((m3 * 1000).toFixed(2));
+        const localId = `imp-hist-${fechaIso}-${secNorm.replace(/[^A-Z0-9]/g, '_')}`;
+
+        // Evitar duplicados exactos si ya se importó antes
+        const ex = await query(`SELECT id FROM entregas_agua WHERE local_id = $1 LIMIT 1`, [localId]);
+        if (ex.rows.length > 0) {
+          skippedCount++;
+          continue;
+        }
+
+        const benId = benBySector.get(secNorm) || fallbackBenId;
+        const obs = `Regularización Histórica Facturación (${secNorm} • ${m3.toFixed(2)} m³) [Lote ${batchLoteId}]`;
+
+        await query(
+          `INSERT INTO entregas_agua (
+            local_id, lote_deposito_id, beneficiario_id, programacion_id, cisterna_id, conductor_id,
+            cuota_programada, litros_entregados, saldo_pendiente, estado_entrega,
+            observaciones_entrega, fecha_captura, fecha_hora, fecha_asignada, dia_entrega, sincronizado
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,'COMPLETA',$9,$10::timestamp,$10::timestamp,$11,'Regularización',1)`,
+          [
+            localId,
+            batchLoteId,
+            benId,
+            defaultProgId,
+            defaultCisternaId,
+            defaultConductorId,
+            litros,
+            litros,
+            obs,
+            `${fechaIso} 12:00:00`,
+            fechaIso,
+          ]
+        );
+        insertedCount++;
+        totalLitrosInsertados += litros;
+      }
+    }
+
+    res.status(201).json({
+      success: true,
+      loteId: batchLoteId,
+      insertedCount,
+      skippedCount,
+      totalM3Insertados: Number((totalLitrosInsertados / 1000).toFixed(2)),
+      message: `✅ Regularización aplicada: ${insertedCount} registros agregados (+${(totalLitrosInsertados / 1000).toFixed(2)} m³). Lote reversible: ${batchLoteId}`,
+    });
+  } catch (error: any) {
+    console.error('Error en aplicarRegularizacionHistorica:', error);
+    res.status(500).json({ message: 'Error al aplicar la regularización histórica.', error: error.message });
+  }
+};
+
+export const getLotesRegularizacion = async (_req: Request, res: Response) => {
+  try {
+    const lotesRes = await query(`
+      SELECT
+        lote_deposito_id as lote_id,
+        COUNT(*) as total_registros,
+        ROUND((COALESCE(SUM(litros_entregados), 0) / 1000.0)::numeric, 2) as total_m3,
+        MIN(COALESCE(NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(fecha_hora, 'YYYY-MM-DD'))) as fecha_min,
+        MAX(COALESCE(NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(fecha_hora, 'YYYY-MM-DD'))) as fecha_max
+      FROM entregas_agua
+      WHERE lote_deposito_id LIKE 'IMP-HIST-%'
+      GROUP BY lote_deposito_id
+      ORDER BY lote_deposito_id DESC
+    `);
+
+    const diasRes = await query(`
+      SELECT
+        lote_deposito_id as lote_id,
+        COALESCE(NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(fecha_hora, 'YYYY-MM-DD')) as fecha,
+        COUNT(*) as registros,
+        ROUND((COALESCE(SUM(litros_entregados), 0) / 1000.0)::numeric, 2) as m3
+      FROM entregas_agua
+      WHERE lote_deposito_id LIKE 'IMP-HIST-%'
+      GROUP BY 1, 2
+      ORDER BY 2 DESC
+    `);
+
+    const diasByLote = new Map<string, any[]>();
+    for (const d of diasRes.rows) {
+      if (!diasByLote.has(d.lote_id)) diasByLote.set(d.lote_id, []);
+      diasByLote.get(d.lote_id)!.push({
+        fecha: d.fecha,
+        registros: parseInt(d.registros, 10) || 0,
+        m3: parseFloat(d.m3) || 0,
+      });
+    }
+
+    const lotes = lotesRes.rows.map((l: any) => ({
+      lote_id: l.lote_id,
+      total_registros: parseInt(l.total_registros, 10) || 0,
+      total_m3: parseFloat(l.total_m3) || 0,
+      fecha_min: l.fecha_min,
+      fecha_max: l.fecha_max,
+      dias: diasByLote.get(l.lote_id) || [],
+    }));
+
+    res.json({ success: true, lotes });
+  } catch (error: any) {
+    console.error('Error listando lotes de regularización:', error);
+    res.status(500).json({ message: 'Error consultando lotes importados.', error: error.message });
+  }
+};
+
+export const revertirLoteRegularizacion = async (req: Request, res: Response) => {
+  try {
+    const loteId = String(req.params.loteId || '').trim();
+    if (!loteId.startsWith('IMP-HIST-')) {
+      return res.status(400).json({ message: 'Solo se pueden revertir lotes de regularización histórica (IMP-HIST-*).' });
+    }
+    const del = await query(
+      `DELETE FROM entregas_agua WHERE lote_deposito_id = $1 AND lote_deposito_id LIKE 'IMP-HIST-%' RETURNING id`,
+      [loteId]
+    );
+    res.json({
+      success: true,
+      deletedCount: del.rows.length,
+      message: `↩️ Lote ${loteId} revertido: se eliminaron ${del.rows.length} registros importados (entregas reales intactas).`,
+    });
+  } catch (error: any) {
+    console.error('Error revirtiendo lote:', error);
+    res.status(500).json({ message: 'Error al revertir lote.', error: error.message });
+  }
+};
+
+export const revertirDiaRegularizacion = async (req: Request, res: Response) => {
+  try {
+    const fecha = String(req.params.fecha || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+      return res.status(400).json({ message: 'Fecha inválida (use YYYY-MM-DD).' });
+    }
+    const del = await query(
+      `DELETE FROM entregas_agua
+       WHERE lote_deposito_id LIKE 'IMP-HIST-%'
+         AND (COALESCE(fecha_asignada::text, '') LIKE $1 || '%' OR TO_CHAR(fecha_hora, 'YYYY-MM-DD') = $1)
+       RETURNING id`,
+      [fecha]
+    );
+    res.json({
+      success: true,
+      deletedCount: del.rows.length,
+      message: `↩️ Día ${fecha} revertido: ${del.rows.length} registros importados eliminados.`,
+    });
+  } catch (error: any) {
+    console.error('Error revirtiendo día:', error);
+    res.status(500).json({ message: 'Error al revertir día.', error: error.message });
+  }
+};
+
 
 

@@ -1,13 +1,20 @@
 import { Router } from 'express';
+import multer from 'multer';
 import * as entregasController from '../controllers/entregas.controller';
 import { upload } from '../controllers/sync.controller';
 import { verifyToken, requireRole } from '../middleware/auth.middleware';
 
 const router = Router();
+const uploadMemory = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 router.get('/', entregasController.getAllEntregas);
 router.get('/export-excel', entregasController.exportarEntregasExcel);
 router.get('/export-pdf', entregasController.exportarFormatoPdf);
+router.get('/regularizar/lotes', verifyToken, entregasController.getLotesRegularizacion);
+router.post('/regularizar/preview', verifyToken, uploadMemory.single('file'), entregasController.previewRegularizacionExcel);
+router.post('/regularizar/aplicar', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.aplicarRegularizacionHistorica);
+router.delete('/regularizar/lote/:loteId', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.revertirLoteRegularizacion);
+router.delete('/regularizar/dia/:fecha', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.revertirDiaRegularizacion);
 router.get('/:id/firma', entregasController.getFirmaEntrega);
 router.get('/:id/pdf', entregasController.generarActaPdf);
 router.post('/sync', entregasController.syncEntregas);
