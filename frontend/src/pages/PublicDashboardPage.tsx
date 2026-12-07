@@ -35,7 +35,8 @@ export default function PublicDashboardPage() {
   const [copiedToast, setCopiedToast] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Date Range Filter States (Inicio - Fin)
+  // Año Fiscal y Date Range Filter States (Inicio - Fin)
+  const [anioFiscal, setAnioFiscal] = useState<number>(() => new Date().getFullYear());
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
   const [hoverDate, setHoverDate] = useState<string | null>(null);
@@ -47,14 +48,16 @@ export default function PublicDashboardPage() {
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const fetchStats = async (isManual = false, overrideStart?: string, overrideEnd?: string) => {
+  const fetchStats = async (isManual = false, overrideStart?: string, overrideEnd?: string, overrideAnio?: number) => {
     if (isManual) setLoading(true);
     try {
       const sDate = overrideStart !== undefined ? overrideStart : startDate;
       const eDate = overrideEnd !== undefined ? overrideEnd : endDate;
+      const targetAnio = overrideAnio !== undefined ? overrideAnio : anioFiscal;
 
       let endpoint = '/dashboard/stats';
       const params = new URLSearchParams();
+      params.append('anio', String(targetAnio));
       if (sDate) params.append('fecha_inicio', sDate);
       if (eDate) params.append('fecha_fin', eDate);
       if (params.toString()) {
@@ -84,7 +87,7 @@ export default function PublicDashboardPage() {
       fetchStats(false);
     }, 30000);
     return () => clearInterval(interval);
-  }, [autoRefresh, startDate, endDate]);
+  }, [autoRefresh, startDate, endDate, anioFiscal]);
 
   // Helper date formatter: YYYY-MM-DD to DD/MM/YYYY
   const formatDisplayDate = (dStr: string) => {
@@ -340,7 +343,38 @@ export default function PublicDashboardPage() {
           </div>
 
           <div className="inst-banner-right">
-            <div className="date-range-picker-box" style={{ marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', marginBottom: 8 }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: 10,
+                  padding: '6px 10px',
+                }}
+              >
+                <span style={{ fontSize: 11.5, fontWeight: 800, color: '#1d4ed8' }}>📅 Año:</span>
+                <select
+                  value={anioFiscal}
+                  onChange={(e) => {
+                    const nextAnio = parseInt(e.target.value, 10);
+                    setAnioFiscal(nextAnio);
+                    setStartDate('');
+                    setEndDate('');
+                    setPickerMonth(new Date(nextAnio, 0, 1));
+                    fetchStats(true, '', '', nextAnio);
+                  }}
+                  style={{ border: 'none', background: 'transparent', fontWeight: 900, fontSize: 13, color: '#0f172a', cursor: 'pointer', outline: 'none' }}
+                >
+                  <option value={2026}>2026</option>
+                  <option value={2027}>2027</option>
+                  <option value={2028}>2028</option>
+                </select>
+              </div>
+
+              <div className="date-range-picker-box">
               <div
                 className={`date-inputs-trigger ${isPickerOpen ? 'active' : ''} ${isFilterActive ? 'has-filter' : ''}`}
                 onClick={() => setIsPickerOpen(!isPickerOpen)}
@@ -436,6 +470,7 @@ export default function PublicDashboardPage() {
                 </div>
               )}
             </div>
+            </div>
 
             <span className="read-only-badge">🔒 Acceso Público • Solo Lectura</span>
             <span className="sync-time-stamp">
@@ -490,6 +525,7 @@ export default function PublicDashboardPage() {
 
         {/* 3. METAS, PROYECCIONES Y EJECUCIÓN PRESUPUESTAL OFICIAL */}
         <AnalyticsMetasYProyecciones
+          anio={anioFiscal}
           sectoresSemanal={data?.sectores_semanal}
           sectoresMensual={data?.sectores_mensual}
           metasBeneficiarios={data?.metas_beneficiarios}

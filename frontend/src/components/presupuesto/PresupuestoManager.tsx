@@ -68,6 +68,7 @@ const MESES_OPCIONES = [
 ];
 
 export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManagerProps) {
+  const [anioFiscal, setAnioFiscal] = useState<number>(() => new Date().getFullYear());
   const [data, setData] = useState<ResumenPresupuesto | null>(null);
   const [loading, setLoading] = useState(true);
   const [subTab, setSubTab] = useState<'meses' | 'partidas' | 'volumenes' | 'convenio'>('meses');
@@ -102,10 +103,10 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
     estado: 'EN_EJECUCION',
   });
 
-  const fetchPresupuesto = async () => {
+  const fetchPresupuesto = async (targetAnio = anioFiscal) => {
     try {
       setLoading(true);
-      const res = await api.get('/presupuesto?anio=2026');
+      const res = await api.get(`/presupuesto?anio=${targetAnio}`);
       if (res.data?.data) {
         setData(res.data.data);
       }
@@ -117,16 +118,16 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
   };
 
   useEffect(() => {
-    fetchPresupuesto();
-  }, []);
+    fetchPresupuesto(anioFiscal);
+  }, [anioFiscal]);
 
   // ─── CRUD MESES ───
   const handleOpenCreateMes = () => {
     setEditingMes(null);
     setFormMes({
-      anio: 2026,
-      mes: 'OCTUBRE',
-      mes_numero: 10,
+      anio: anioFiscal,
+      mes: 'ENERO',
+      mes_numero: 1,
       programado: 0,
       comprometido: 0,
       girado: 0,
@@ -223,7 +224,7 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
   const handleOpenCreatePartida = () => {
     setEditingPartida(null);
     setFormPartida({
-      anio: 2026,
+      anio: anioFiscal,
       codigo_partida: '',
       partida: '',
       unidad: 'meses',
@@ -332,7 +333,7 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
 
     try {
       setLoading(true);
-      await api.post('/presupuesto/restablecer-defaults', { anio: 2026 });
+      await api.post('/presupuesto/restablecer-defaults', { anio: anioFiscal });
       await dialogAlert({
         title: 'Valores Restablecidos',
         message: 'Se han restaurado los valores normativos de referencia del Convenio.',
@@ -364,7 +365,7 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
       setImportingMatriz(true);
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('anio', '2026');
+      formData.append('anio', String(anioFiscal));
 
       const res = await api.post('/presupuesto/importar-matriz', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
@@ -508,8 +509,22 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
         border: '1px solid #e2e8f0',
         marginBottom: 16
       }}>
-        {/* Selector de Vistas */}
-        <div style={{ display: 'flex', gap: 6, background: '#f1f5f9', padding: 4, borderRadius: 8, flexWrap: 'wrap' }}>
+        {/* Selector de Año Fiscal + Vistas */}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#eff6ff', border: '1px solid #bfdbfe', padding: '4px 10px', borderRadius: 8 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 800, color: '#1d4ed8' }}>Año:</span>
+            <select
+              value={anioFiscal}
+              onChange={(e) => setAnioFiscal(parseInt(e.target.value, 10))}
+              style={{ border: 'none', background: 'transparent', fontSize: 13, fontWeight: 900, color: '#0f172a', cursor: 'pointer', outline: 'none' }}
+            >
+              <option value={2026}>2026</option>
+              <option value={2027}>2027</option>
+              <option value={2028}>2028</option>
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, background: '#f1f5f9', padding: 4, borderRadius: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
             onClick={() => setSubTab('meses')}
@@ -581,6 +596,7 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
           >
             ⚙️ Convenio
           </button>
+        </div>
         </div>
 
         {/* Botones de Acción */}
@@ -776,7 +792,7 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
             </tbody>
             <tfoot>
               <tr style={{ background: '#f8fafc', borderTop: '2px solid #cbd5e1', fontWeight: 800 }}>
-                <td colSpan={2} style={{ padding: '12px 14px' }}>TOTAL CONSOLIDADO 2026</td>
+                <td colSpan={2} style={{ padding: '12px 14px' }}>TOTAL CONSOLIDADO {anioFiscal}</td>
                 <td style={{ padding: '12px 14px', textAlign: 'right', fontFamily: 'monospace' }}>
                   S/. {resumen.total_programado.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
@@ -915,12 +931,12 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
 
       {/* ─── VISTA 3: VOLÚMENES Y POBLACIÓN POR SECTOR (CRUD) ─── */}
       {subTab === 'volumenes' && (
-        <MatrizPnsuCrudPanel mode="volumenes" onChanged={onBudgetChanged} />
+        <MatrizPnsuCrudPanel mode="volumenes" anio={anioFiscal} onChanged={onBudgetChanged} />
       )}
 
       {/* ─── VISTA 4: DATOS DEL CONVENIO Y META GLOBAL (CRUD) ─── */}
       {subTab === 'convenio' && (
-        <MatrizPnsuCrudPanel mode="convenio" onChanged={onBudgetChanged} />
+        <MatrizPnsuCrudPanel mode="convenio" anio={anioFiscal} onChanged={onBudgetChanged} />
       )}
 
       {/* ─── MODAL 1: REGISTRAR / EDITAR MES ─── */}

@@ -59,10 +59,11 @@ const SECTORES_BASE = [
 
 interface Props {
   mode: 'volumenes' | 'convenio';
+  anio?: number;
   onChanged?: () => void;
 }
 
-export default function MatrizPnsuCrudPanel({ mode, onChanged }: Props) {
+export default function MatrizPnsuCrudPanel({ mode, anio = 2026, onChanged }: Props) {
   const [volumenes, setVolumenes] = useState<MatrizVolumenRow[]>([]);
   const [loadingVol, setLoadingVol] = useState(false);
   const [filtroMes, setFiltroMes] = useState<string>('TODOS');
@@ -108,7 +109,7 @@ export default function MatrizPnsuCrudPanel({ mode, onChanged }: Props) {
   const fetchVolumenes = async () => {
     try {
       setLoadingVol(true);
-      const res = await api.get('/presupuesto/matriz-volumenes?anio=2026');
+      const res = await api.get(`/presupuesto/matriz-volumenes?anio=${anio}`);
       if (res.data?.data) setVolumenes(res.data.data);
     } catch (err) {
       console.error('Error cargando matriz de volúmenes:', err);
@@ -120,7 +121,7 @@ export default function MatrizPnsuCrudPanel({ mode, onChanged }: Props) {
   const fetchConfig = async () => {
     try {
       setLoadingCfg(true);
-      const res = await api.get('/presupuesto/matriz-config?anio=2026');
+      const res = await api.get(`/presupuesto/matriz-config?anio=${anio}`);
       if (res.data?.data) setConfig(res.data.data);
     } catch (err) {
       console.error('Error cargando configuración del convenio:', err);
@@ -132,7 +133,7 @@ export default function MatrizPnsuCrudPanel({ mode, onChanged }: Props) {
   useEffect(() => {
     if (mode === 'volumenes') fetchVolumenes();
     if (mode === 'convenio') fetchConfig();
-  }, [mode]);
+  }, [mode, anio]);
 
   const handleOpenCreateVol = () => {
     setEditingVol(null);
@@ -173,7 +174,7 @@ export default function MatrizPnsuCrudPanel({ mode, onChanged }: Props) {
     try {
       setSavingVol(true);
       const payload = {
-        anio: 2026,
+        anio,
         mes_numero: volForm.mes_numero,
         mes: volForm.mes,
         sector: volForm.sector,
@@ -228,7 +229,7 @@ export default function MatrizPnsuCrudPanel({ mode, onChanged }: Props) {
     e.preventDefault();
     try {
       setSavingCfg(true);
-      await api.put('/presupuesto/matriz-config', { ...config, anio: 2026 });
+      await api.put('/presupuesto/matriz-config', { ...config, anio });
       await dialogAlert({
         title: 'Datos Guardados',
         message: '✅ Los datos generales del Convenio y la Meta Global se actualizaron correctamente.',

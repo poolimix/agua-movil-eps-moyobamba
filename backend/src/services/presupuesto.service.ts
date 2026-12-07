@@ -589,19 +589,19 @@ export const getMatrizConvenioConfig = async (anio: number = 2026): Promise<Matr
     id: r?.id,
     anio: r?.anio ?? anio,
     meta_convenio_m3: parseFloat(r?.meta_convenio_m3) || 6777.9,
-    plazo_ejecucion: r?.plazo_ejecucion || '8 meses (MAY-JUL; AGO-DIC)',
+    plazo_ejecucion: r?.plazo_ejecucion || (anio === 2026 ? '8 meses (MAY-JUL; AGO-DIC)' : '12 meses (ENE-DIC)'),
     num_camiones: Number(r?.num_camiones) || 1,
     num_zonas: Number(r?.num_zonas) || 6,
     modalidad: r?.modalidad || 'TERCERIZADA',
-    fecha_inicio: r?.fecha_inicio || '2026-08-31',
-    fecha_corte: r?.fecha_corte || '2026-11-30',
+    fecha_inicio: r?.fecha_inicio || (anio === 2026 ? '2026-08-31' : `${anio}-01-01`),
+    fecha_corte: r?.fecha_corte || (anio === 2026 ? '2026-11-30' : `${anio}-01-01`),
     surtidor_nombre: r?.surtidor_nombre || 'PTAP San Mateo',
     surtidor_ubicacion: r?.surtidor_ubicacion || 'Sector Operacional 2 – San Mateo',
     surtidor_coord_x: r?.surtidor_coord_x || '-76.972879',
     surtidor_coord_y: r?.surtidor_coord_y || '-6.071229',
     actividad_operativa:
       r?.actividad_operativa ||
-      'Meta 228. Actividad Operativa: AOI00108502201 TRANSFERENCIA PARA FINANCIAR LA DISTRIBUCIÓN DE AGUA POTABLE MEDIANTE CAMIONES CISTERNA EN ZONAS DEL ÁMBITO URBANO (EPS MOYOBAMBA S.A.) - Recursos Ordinarios.',
+      `Meta 228 (${anio}). TRANSFERENCIA PARA FINANCIAR LA DISTRIBUCIÓN DE AGUA POTABLE MEDIANTE CAMIONES CISTERNA EN ZONAS DEL ÁMBITO URBANO (EPS MOYOBAMBA S.A.) - Recursos Ordinarios.`,
     updated_at: r?.updated_at,
   };
 };

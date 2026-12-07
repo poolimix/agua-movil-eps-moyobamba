@@ -33,7 +33,8 @@ export default function DashboardPage() {
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
   const [selectedCisternaPlaca, setSelectedCisternaPlaca] = useState<string | null>(null);
 
-  // Date Range Filter States
+  // Año Fiscal y Date Range Filter States
+  const [anioFiscal, setAnioFiscal] = useState<number>(() => new Date().getFullYear());
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
   const [hoverDate, setHoverDate] = useState<string | null>(null);
@@ -51,16 +52,18 @@ export default function DashboardPage() {
       fetchStats(false);
     }, 15000); // 15 segundos en tiempo real
     return () => clearInterval(interval);
-  }, [autoRefresh, startDate, endDate]);
+  }, [autoRefresh, startDate, endDate, anioFiscal]);
 
-  const fetchStats = async (showLoadingState = true, overrideStart?: string, overrideEnd?: string) => {
+  const fetchStats = async (showLoadingState = true, overrideStart?: string, overrideEnd?: string, overrideAnio?: number) => {
     try {
       if (showLoadingState) setLoading(true);
       const sDate = overrideStart !== undefined ? overrideStart : startDate;
       const eDate = overrideEnd !== undefined ? overrideEnd : endDate;
+      const targetAnio = overrideAnio !== undefined ? overrideAnio : anioFiscal;
 
       let endpoint = '/dashboard/stats';
       const params = new URLSearchParams();
+      params.append('anio', String(targetAnio));
       if (sDate) params.append('fecha_inicio', sDate);
       if (eDate) params.append('fecha_fin', eDate);
       if (params.toString()) {
@@ -263,8 +266,39 @@ export default function DashboardPage() {
             </div>
             <h1 className="dash-title">Dashboard</h1>
 
-            {/* Quick Actions (Auto-refresh & Actualizar) */}
+            {/* Quick Actions (Año Fiscal, Auto-refresh & Actualizar) */}
             <div className="dash-header-subactions">
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: 8,
+                  padding: '4px 10px',
+                }}
+                title="Cambiar Año Fiscal (mantiene historial separado por año)"
+              >
+                <span style={{ fontSize: 11.5, fontWeight: 800, color: '#1d4ed8' }}>📅 Año:</span>
+                <select
+                  value={anioFiscal}
+                  onChange={(e) => {
+                    const nextAnio = parseInt(e.target.value, 10);
+                    setAnioFiscal(nextAnio);
+                    setStartDate('');
+                    setEndDate('');
+                    setPickerMonth(new Date(nextAnio, 0, 1));
+                    fetchStats(true, '', '', nextAnio);
+                  }}
+                  style={{ border: 'none', background: 'transparent', fontWeight: 900, fontSize: 12.5, color: '#0f172a', cursor: 'pointer', outline: 'none' }}
+                >
+                  <option value={2026}>2026</option>
+                  <option value={2027}>2027</option>
+                  <option value={2028}>2028</option>
+                </select>
+              </div>
+
               <label className="auto-refresh-switch" title="Actualiza automáticamente cada 15 segundos">
                 <input 
                   type="checkbox" 
@@ -485,6 +519,7 @@ export default function DashboardPage() {
 
         {/* METAS, PROYECCIONES Y CUMPLIMIENTO INTERACTIVO */}
         <AnalyticsMetasYProyecciones
+          anio={anioFiscal}
           sectoresSemanal={data?.sectores_semanal}
           sectoresMensual={data?.sectores_mensual}
           metasBeneficiarios={data?.metas_beneficiarios}

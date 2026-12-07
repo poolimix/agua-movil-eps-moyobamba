@@ -107,6 +107,7 @@ export const DEFAULT_PRESUPUESTO: EjecucionPresupuestal = {
 };
 
 interface Props {
+  anio?: number;
   sectoresSemanal?: SectorItem[];
   sectoresMensual?: SectorItem[];
   metasBeneficiarios?: MetasBeneficiarios;
@@ -116,6 +117,7 @@ interface Props {
 }
 
 export default function AnalyticsMetasYProyecciones({
+  anio = 2026,
   sectoresSemanal = [],
   sectoresMensual = [],
   metasBeneficiarios,
@@ -127,7 +129,7 @@ export default function AnalyticsMetasYProyecciones({
 
   useEffect(() => {
     if (!ejecucionPresupuestal) {
-      api.get('/presupuesto?anio=2026')
+      api.get(`/presupuesto?anio=${anio}`)
         .then(res => {
           if (res.data?.data) {
             setDynamicBudget(res.data.data);
@@ -135,7 +137,7 @@ export default function AnalyticsMetasYProyecciones({
         })
         .catch(err => console.warn('Error loading dashboard budget:', err));
     }
-  }, [ejecucionPresupuestal]);
+  }, [ejecucionPresupuestal, anio]);
 
   const presupuestoActual = ejecucionPresupuestal || dynamicBudget || DEFAULT_PRESUPUESTO;
   const totalDevengado =
@@ -175,7 +177,7 @@ export default function AnalyticsMetasYProyecciones({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 16 }}>
           <div>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(8px)', padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, letterSpacing: 0.4, marginBottom: 8 }}>
-              <span>🎯 CONVENIO PNSU 023-2026</span>
+              <span>🎯 CONVENIO PNSU • AÑO {anio}</span>
             </div>
             <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: '#ffffff' }}>
               Objetivo Global de Distribución

@@ -5,7 +5,19 @@ import { getEjecucionPresupuestal, getMatrizConvenioConfig } from '../services/p
 
 export const getStats = async (req: Request, res: Response) => {
   try {
-    const { fecha_inicio, fecha_fin } = req.query as { fecha_inicio?: string; fecha_fin?: string };
+    const { fecha_inicio, fecha_fin, anio } = req.query as { fecha_inicio?: string; fecha_fin?: string; anio?: string };
+
+    const parsedAnio = anio ? parseInt(String(anio), 10) : NaN;
+    const anioFromFecha = fecha_inicio && /^\d{4}/.test(fecha_inicio) ? parseInt(fecha_inicio.slice(0, 4), 10) : NaN;
+    const anioFiscal = !isNaN(parsedAnio)
+      ? parsedAnio
+      : !isNaN(anioFromFecha)
+      ? anioFromFecha
+      : new Date().getFullYear();
+
+    // Si no hay rango manual, filtrar automáticamente por el Año Fiscal seleccionado (YYYY-01-01 a YYYY-12-31)
+    const effectiveStart = fecha_inicio || (!fecha_fin ? `${anioFiscal}-01-01` : undefined);
+    const effectiveEnd = fecha_fin || (!fecha_inicio ? `${anioFiscal}-12-31` : undefined);
 
     let entregasWhere = '';
     let calidadWhere = '';
@@ -14,27 +26,27 @@ export const getStats = async (req: Request, res: Response) => {
     const paramsCalidad: any[] = [];
     const paramsVales: any[] = [];
 
-    if (fecha_inicio && fecha_fin) {
+    if (effectiveStart && effectiveEnd) {
       entregasWhere = 'WHERE fecha_hora >= $1 AND fecha_hora <= $2';
       calidadWhere = 'WHERE fecha_hora >= $1 AND fecha_hora <= $2';
       valesWhere = 'WHERE created_at >= $1 AND created_at <= $2';
-      paramsEntregas.push(`${fecha_inicio} 00:00:00`, `${fecha_fin} 23:59:59`);
-      paramsCalidad.push(`${fecha_inicio} 00:00:00`, `${fecha_fin} 23:59:59`);
-      paramsVales.push(`${fecha_inicio} 00:00:00`, `${fecha_fin} 23:59:59`);
-    } else if (fecha_inicio) {
+      paramsEntregas.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
+      paramsCalidad.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
+      paramsVales.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
+    } else if (effectiveStart) {
       entregasWhere = 'WHERE fecha_hora >= $1';
       calidadWhere = 'WHERE fecha_hora >= $1';
       valesWhere = 'WHERE created_at >= $1';
-      paramsEntregas.push(`${fecha_inicio} 00:00:00`);
-      paramsCalidad.push(`${fecha_inicio} 00:00:00`);
-      paramsVales.push(`${fecha_inicio} 00:00:00`);
-    } else if (fecha_fin) {
+      paramsEntregas.push(`${effectiveStart} 00:00:00`);
+      paramsCalidad.push(`${effectiveStart} 00:00:00`);
+      paramsVales.push(`${effectiveStart} 00:00:00`);
+    } else if (effectiveEnd) {
       entregasWhere = 'WHERE fecha_hora <= $1';
       calidadWhere = 'WHERE fecha_hora <= $1';
       valesWhere = 'WHERE created_at <= $1';
-      paramsEntregas.push(`${fecha_fin} 23:59:59`);
-      paramsCalidad.push(`${fecha_fin} 23:59:59`);
-      paramsVales.push(`${fecha_fin} 23:59:59`);
+      paramsEntregas.push(`${effectiveEnd} 23:59:59`);
+      paramsCalidad.push(`${effectiveEnd} 23:59:59`);
+      paramsVales.push(`${effectiveEnd} 23:59:59`);
     }
 
     // 1. Conteo de beneficiarios y miembros de familia
@@ -487,8 +499,8 @@ export const getStats = async (req: Request, res: Response) => {
     const poblacionBeneficiadaAtendida = parseInt(entregasRes.rows[0]?.poblacion_beneficiada, 10) || (familiasAtendidas * 4);
     const totalPersonasPadron = parseInt(beneficiariosRes.rows[0]?.total_personas, 10) || 0;
 
-    // Meta oficial Convenio Meta 228 / PNSU desde configuración editable (fallback 6,777.90 m³)
-    const matrizConfig = await getMatrizConvenioConfig(2026).catch(() => null);
+    // Meta oficial Convenio Meta 228 / PNSU del Año Fiscal seleccionado
+    const matrizConfig = await getMatrizConvenioConfig(anioFiscal).catch(() => null);
     const metaConvenioTotalM3 = matrizConfig?.meta_convenio_m3 || 6777.90;
     const totalM3 = Number((totalLitros / 1000).toFixed(2));
     const saldoConvenioM3 = Math.max(0, Number((metaConvenioTotalM3 - totalM3).toFixed(2)));
@@ -501,12 +513,13 @@ export const getStats = async (req: Request, res: Response) => {
     const volPromedioPersona = poblacionBeneficiadaAtendida > 0 ? Math.round(totalLitros / poblacionBeneficiadaAtendida) : 0;
     const montoPorFamiliaSoles = familiasAtendidas > 0 ? Number((montoTotalSoles / familiasAtendidas).toFixed(2)) : 0;
 
-    // Presupuesto oficial dinámico desde la base de datos (Meta 228)
-    const ejecucionPresupuesto = await getEjecucionPresupuestal(2026);
+    // Presupuesto oficial dinámico del Año Fiscal seleccionado
+    const ejecucionPresupuesto = await getEjecucionPresupuestal(anioFiscal);
 
     res.json({
       timestamp: new Date().toISOString(),
       filtrosAplicados: {
+        anio: anioFiscal,
         fecha_inicio: fecha_inicio || null,
         fecha_fin: fecha_fin || null,
         activo: Boolean(fecha_inicio || fecha_fin)
