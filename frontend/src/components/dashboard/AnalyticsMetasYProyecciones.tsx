@@ -76,12 +76,14 @@ export interface EjecucionPresupuestal {
 }
 
 export const DEFAULT_PRESUPUESTO: EjecucionPresupuestal = {
-  total_programado: 323926.82,
-  total_comprometido: 87466.64,
-  total_girado: 20200.00,
-  saldo_por_ejecutar: 236460.18,
-  pct_comprometido: 27.0,
-  pct_girado: 6.2,
+  total_programado: 586912.74,
+  total_comprometido: 202067.64,
+  total_devengado: 134801.00,
+  total_girado: 134801.00,
+  saldo_por_ejecutar: 452111.74,
+  pct_comprometido: 34.4,
+  pct_devengado: 23.0,
+  pct_girado: 23.0,
   meses: [
     { mes: 'MARZO', programado: 0.00, comprometido: 0.00, girado: 0.00 },
     { mes: 'ABRIL', programado: 0.00, comprometido: 0.00, girado: 0.00 },
@@ -90,17 +92,17 @@ export const DEFAULT_PRESUPUESTO: EjecucionPresupuestal = {
     { mes: 'JULIO', programado: 4000.00, comprometido: 4000.00, girado: 4000.00 },
     { mes: 'AGOSTO', programado: 14051.78, comprometido: 9005.75, girado: 4000.00 },
     { mes: 'SETIEMBRE', programado: 102791.68, comprometido: 66460.89, girado: 8200.00 },
-    { mes: 'OCTUBRE', programado: 65645.84, comprometido: 0.00, girado: 0.00 },
-    { mes: 'NOVIEMBRE', programado: 63791.68, comprometido: 0.00, girado: 0.00 },
+    { mes: 'OCTUBRE', programado: 65645.84, comprometido: 31825.00, girado: 31825.00 },
+    { mes: 'NOVIEMBRE', programado: 63791.68, comprometido: 82776.00, girado: 82776.00 },
     { mes: 'DICIEMBRE', programado: 65645.84, comprometido: 0.00, girado: 0.00 },
   ],
   partidas: [
-    { partida: 'Alquiler de camión cisterna y equipos', programado: 219531.02, unidad: 'meses', cantidad: 4, devengado: 16000.00 },
-    { partida: 'Gastos de personal (chofer, ayudante, supervisor)', programado: 48000.00, unidad: 'meses', cantidad: 4, devengado: 0.00 },
-    { partida: 'Repuestos, accesorios e insumos químicos', programado: 4200.00, unidad: 'caja', cantidad: 3, devengado: 4200.00 },
-    { partida: 'Gastos administrativos y seguros', programado: 40495.62, unidad: 'glb', cantidad: 1, devengado: 0.00 },
-    { partida: 'Equipos de protección personal (EPP)', programado: 2743.00, unidad: 'glb', cantidad: 1, devengado: 0.00 },
-    { partida: 'Costo de producción de agua (PTAP San Mateo)', programado: 8957.19, unidad: 'm³', cantidad: 2.22, devengado: 0.00 },
+    { partida: 'Alquiler de camión cisterna y equipos :', programado: 433785.60, unidad: 'M3', cantidad: 6777.90, devengado: 0.00 },
+    { partida: 'Gastos de personal:', programado: 80000.00, unidad: 'glb', cantidad: 10, devengado: 31000.00 },
+    { partida: 'Repuestos, accesorios e insumos químicos', programado: 4500.00, unidad: 'caja', cantidad: 3, devengado: 4200.00 },
+    { partida: 'Gastos administrativos', programado: 51700.00, unidad: 'glb', cantidad: 1, devengado: 97765.00 },
+    { partida: 'Equipos de protección personal (EPP)', programado: 1880.20, unidad: 'glb', cantidad: 1, devengado: 1836.00 },
+    { partida: 'Costo de producción de agua', programado: 15046.94, unidad: 'm3', cantidad: 6777.90, devengado: 0.00 },
   ]
 };
 

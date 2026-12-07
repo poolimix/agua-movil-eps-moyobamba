@@ -199,3 +199,33 @@ export const restablecerDefaultsHandler = async (req: Request, res: Response) =>
     res.status(500).json({ success: false, message: 'Error al restablecer presupuesto', error: error.message });
   }
 };
+
+export const importarMatrizHandler = async (req: Request, res: Response) => {
+  try {
+    const file = (req as any).file;
+    if (!file || !file.buffer) {
+      return res.status(400).json({
+        success: false,
+        message: 'Debe adjuntar un archivo Excel (.xlsx) de la Matriz Quincenal.',
+      });
+    }
+
+    const userEmail = (req as any).user?.email || 'ADMIN';
+    const anio = req.body?.anio ? parseInt(String(req.body.anio), 10) : 2026;
+
+    const result = await presupuestoService.importarMatrizQuincenalExcel(file.buffer, anio, userEmail);
+
+    res.json({
+      success: true,
+      message: `✅ Matriz Quincenal importada correctamente: ${result.importMeta.partidasImportadas} partidas y ${result.importMeta.mesesActualizados} meses actualizados (Devengado total: S/. ${result.importMeta.totalDevengado.toLocaleString('es-PE', { minimumFractionDigits: 2 })}).`,
+      data: result.resumen,
+      importMeta: result.importMeta,
+    });
+  } catch (error: any) {
+    console.error('Error importando Matriz Quincenal:', error);
+    res.status(400).json({
+      success: false,
+      message: error.message || 'No se pudo procesar la Matriz Quincenal (.xlsx).',
+    });
+  }
+};

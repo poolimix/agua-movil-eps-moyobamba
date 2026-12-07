@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import api from '../../config/api';
 import { dialogAlert, dialogConfirm } from '../../context/DialogContext';
 
@@ -351,6 +351,47 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
     }
   };
 
+  const [importingMatriz, setImportingMatriz] = useState(false);
+  const matrizFileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleImportarMatriz = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    try {
+      setImportingMatriz(true);
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('anio', '2026');
+
+      const res = await api.post('/presupuesto/importar-matriz', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+
+      const meta = res.data?.importMeta;
+      await dialogAlert({
+        title: 'Matriz Quincenal Importada',
+        message: meta
+          ? `✅ Se actualizaron ${meta.partidasImportadas} partidas y ${meta.mesesActualizados} meses.\n• Programado: S/. ${Number(meta.totalProgramado || 0).toLocaleString('es-PE', { minimumFractionDigits: 2 })}\n• Devengado: S/. ${Number(meta.totalDevengado || 0).toLocaleString('es-PE', { minimumFractionDigits: 2 })}${meta.volTotalM3 ? `\n• Volumen leído: ${meta.volTotalM3} m³ / ${meta.volMetaM3} m³` : ''}`
+          : res.data?.message || 'Matriz importada correctamente.',
+        type: 'success',
+      });
+
+      fetchPresupuesto();
+      if (onBudgetChanged) onBudgetChanged();
+    } catch (err: any) {
+      console.error('Error importando matriz:', err);
+      dialogAlert({
+        title: 'Error de Importación',
+        message: err.response?.data?.message || 'No se pudo importar la Matriz Quincenal (.xlsx).',
+        type: 'danger',
+      });
+    } finally {
+      setImportingMatriz(false);
+    }
+  };
+
   if (loading && !data) {
     return (
       <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
@@ -548,6 +589,37 @@ export default function PresupuestoManager({ onBudgetChanged }: PresupuestoManag
               ➕ Nueva Partida de Gasto
             </button>
           )}
+
+          <input
+            ref={matrizFileInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            style={{ display: 'none' }}
+            onChange={handleImportarMatriz}
+          />
+
+          <button
+            type="button"
+            disabled={importingMatriz}
+            onClick={() => matrizFileInputRef.current?.click()}
+            title="Sube el archivo Excel de Matriz Quincenal PNSU para actualizar partidas y devengado mensual automáticamente"
+            style={{
+              background: '#059669',
+              color: '#ffffff',
+              border: 'none',
+              padding: '7px 14px',
+              borderRadius: 8,
+              fontSize: 12.5,
+              fontWeight: 700,
+              cursor: importingMatriz ? 'wait' : 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              opacity: importingMatriz ? 0.7 : 1,
+            }}
+          >
+            {importingMatriz ? '⏳ Importando...' : '📥 Importar Matriz (.xlsx)'}
+          </button>
 
           <button
             type="button"

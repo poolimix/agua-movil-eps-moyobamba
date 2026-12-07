@@ -487,8 +487,8 @@ export const getStats = async (req: Request, res: Response) => {
     const poblacionBeneficiadaAtendida = parseInt(entregasRes.rows[0]?.poblacion_beneficiada, 10) || (familiasAtendidas * 4);
     const totalPersonasPadron = parseInt(beneficiariosRes.rows[0]?.total_personas, 10) || 0;
 
-    // Meta oficial Convenio Meta 228 / PNSU: 3,666.75 m³ (conforme a Matriz Quincenal)
-    const metaConvenioTotalM3 = 3666.75;
+    // Meta oficial Convenio Meta 228 / PNSU: 6,777.90 m³ (conforme a Matriz Quincenal 30/11/2026)
+    const metaConvenioTotalM3 = 6777.90;
     const totalM3 = Number((totalLitros / 1000).toFixed(2));
     const saldoConvenioM3 = Math.max(0, Number((metaConvenioTotalM3 - totalM3).toFixed(2)));
     const avanceGlobalPct = Math.min(100, Math.round((totalM3 / metaConvenioTotalM3) * 100));
@@ -580,9 +580,11 @@ export const getStats = async (req: Request, res: Response) => {
       ejecucion_presupuestal: {
         total_programado: ejecucionPresupuesto.total_programado,
         total_comprometido: ejecucionPresupuesto.total_comprometido,
+        total_devengado: ejecucionPresupuesto.total_devengado,
         total_girado: ejecucionPresupuesto.total_girado,
         saldo_por_ejecutar: ejecucionPresupuesto.saldo_por_ejecutar,
         pct_comprometido: ejecucionPresupuesto.pct_comprometido,
+        pct_devengado: ejecucionPresupuesto.pct_devengado,
         pct_girado: ejecucionPresupuesto.pct_girado,
         meses: ejecucionPresupuesto.meses,
         partidas: ejecucionPresupuesto.partidas
