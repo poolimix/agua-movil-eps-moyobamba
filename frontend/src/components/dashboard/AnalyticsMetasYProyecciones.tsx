@@ -156,7 +156,6 @@ export default function AnalyticsMetasYProyecciones({
   // Global Goal calculation
   const metaGlobalM3 = Number(objetivoGlobal?.meta_convenio_m3 ?? 15000);
   const entregadoGlobalM3 = Number(objetivoGlobal?.total_entregado_m3 ?? 0);
-  const saldoGlobalM3 = Math.max(0, metaGlobalM3 - entregadoGlobalM3);
   const avanceGlobalPct = metaGlobalM3 > 0 ? Math.min(100, Math.round((entregadoGlobalM3 / metaGlobalM3) * 100)) : 0;
 
   // Programaciones advance data (Cero o datos reales)
@@ -208,8 +207,8 @@ export default function AnalyticsMetasYProyecciones({
           }} />
         </div>
 
-        {/* Grid de 4 KPIs Resumen */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+        {/* Grid de 2 KPIs Resumen */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
           <div style={{ background: 'rgba(255,255,255,0.08)', padding: '10px 14px', borderRadius: 10 }}>
             <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>VOLUMEN EJECUTADO</div>
             <div style={{ fontSize: 18, fontWeight: 900, color: '#34d399' }}>{entregadoGlobalM3.toLocaleString()} m³</div>
@@ -217,21 +216,9 @@ export default function AnalyticsMetasYProyecciones({
           </div>
 
           <div style={{ background: 'rgba(255,255,255,0.08)', padding: '10px 14px', borderRadius: 10 }}>
-            <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>SALDO POR DISTRIBUIR</div>
-            <div style={{ fontSize: 18, fontWeight: 900, color: '#fbbf24' }}>{saldoGlobalM3.toLocaleString()} m³</div>
-            <div style={{ fontSize: 11, color: '#cbd5e1' }}>{(saldoGlobalM3 * 1000).toLocaleString()} Litros pendientes</div>
-          </div>
-
-          <div style={{ background: 'rgba(255,255,255,0.08)', padding: '10px 14px', borderRadius: 10 }}>
             <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>FAMILIAS BENEFICIARIAS</div>
             <div style={{ fontSize: 18, fontWeight: 900, color: '#60a5fa' }}>{totalBens} Hogares</div>
             <div style={{ fontSize: 11, color: '#cbd5e1' }}>Moyobamba Focos Vulnerables</div>
-          </div>
-
-          <div style={{ background: 'rgba(255,255,255,0.08)', padding: '10px 14px', borderRadius: 10 }}>
-            <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>DOTACIÓN VIGENTE</div>
-            <div style={{ fontSize: 18, fontWeight: 900, color: '#a78bfa' }}>350 L / semana / hab</div>
-            <div style={{ fontSize: 11, color: '#cbd5e1' }}>50 Litros diarios × 7 días</div>
           </div>
         </div>
       </div>
