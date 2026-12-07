@@ -1,24 +1,13 @@
 import { useEffect, useState, useRef } from 'react';
-import api, { API_BASE_URL } from '../config/api';
+import api from '../config/api';
 import FleetLiveMap from '../components/FleetLiveMap';
 import VolumeTripsTrendChart from '../components/dashboard/VolumeTripsTrendChart';
-import SectorCoverageBulletList from '../components/dashboard/SectorCoverageBulletList';
 import SanitaryControlRunChart from '../components/dashboard/SanitaryControlRunChart';
-import ValesRedemptionGauge from '../components/dashboard/ValesRedemptionGauge';
 import AnalyticsMetasYProyecciones from '../components/dashboard/AnalyticsMetasYProyecciones';
 import ExecutiveAnalyticsShowcase from '../components/dashboard/ExecutiveAnalyticsShowcase';
 import { sanitizeOperationalDate } from '../utils/dashboardSanitizer';
 import './PublicDashboardPage.css';
 import './DashboardPage.css';
-
-interface SectorItem {
-  sector_nombre: string;
-  litros_entregados: number;
-  total_entregas: number;
-  total_beneficiarios: number;
-  meta_litros: number;
-  cumplimiento_pct: number;
-}
 
 interface TendenciaItem {
   fecha: string;
@@ -37,28 +26,12 @@ interface CalidadHistoricoItem {
   conductor: string;
 }
 
-interface EntregaReciente {
-  id: number;
-  litros_entregados: string | number;
-  fecha_hora: string;
-  beneficiario: string;
-  dni: string;
-  sector: string;
-  cisterna_placa?: string;
-  latitud?: number | string | null;
-  longitud?: number | string | null;
-  sincronizado: number;
-  foto_url: string;
-}
-
 export default function PublicDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
   const [selectedCisternaPlaca, setSelectedCisternaPlaca] = useState<string | null>(null);
-  const [selectedPhotoModal, setSelectedPhotoModal] = useState<string | null>(null);
-  const [mapFocusCoords, setMapFocusCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [copiedToast, setCopiedToast] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -281,19 +254,13 @@ export default function PublicDashboardPage() {
   };
   const flota = data?.flota || { total: 1, operativas: 1, capacidad_total_litros: 15000, cisternas: [] };
   const cisternasUbicaciones = data?.cisternas_ubicaciones || flota.cisternas || [];
-  const sectores: SectorItem[] = data?.sectores || [];
   const tendencia: TendenciaItem[] = data?.tendencia || [];
   const calidadHistorico: CalidadHistoricoItem[] = data?.calidadHistorico || [];
-  const ultimasEntregas: EntregaReciente[] = data?.ultimasEntregas || [];
 
   const tendenciaSaneada = tendencia.map((t) => ({
     ...t,
     fecha: sanitizeOperationalDate(t.fecha).formattedDisplay,
   }));
-
-  const entregasFiltradas = selectedCisternaPlaca
-    ? ultimasEntregas.filter((e) => e.cisterna_placa === selectedCisternaPlaca)
-    : ultimasEntregas;
 
   return (
     <div className="public-dash-wrapper" ref={containerRef}>
@@ -545,7 +512,7 @@ export default function PublicDashboardPage() {
           />
         </div>
 
-        {/* 5. TENDENCIA Y COBERTURA POR SECTORES */}
+        {/* 5. TENDENCIA Y CONTROL SANITARIO */}
         <div className="charts-main-grid" style={{ marginTop: 24 }}>
           <div className="chart-panel">
             <div className="panel-header">
@@ -557,20 +524,6 @@ export default function PublicDashboardPage() {
             <VolumeTripsTrendChart data={tendenciaSaneada} />
           </div>
 
-          <div className="chart-panel">
-            <div className="panel-header">
-              <div>
-                <h2 className="panel-title">🏘️ Cobertura por Sector / Asentamiento Humano</h2>
-                <p className="panel-subtitle">Avance de entrega en los 6 sectores focalizados de Moyobamba</p>
-              </div>
-              <span className="badge-pill-cyan">{sectores.length} Sectores</span>
-            </div>
-            <SectorCoverageBulletList sectores={sectores} />
-          </div>
-        </div>
-
-        {/* 6. CONTROL SANITARIO Y MEDIDOR DE VALES */}
-        <div className="analytics-secondary-grid" style={{ marginTop: 24 }}>
           <div className="chart-panel">
             <div className="panel-header">
               <div>
@@ -590,222 +543,20 @@ export default function PublicDashboardPage() {
               totalControles={calidad.total_controles}
             />
           </div>
-
-          <div className="chart-panel donut-panel">
-            <div className="panel-header">
-              <div>
-                <h2 className="panel-title">🎟️ Redención de Vales Digitales PUB</h2>
-                <p className="panel-subtitle">Tasa de canje de vales en entrega de agua</p>
-              </div>
-            </div>
-            <ValesRedemptionGauge vales={vales} />
-          </div>
         </div>
 
-        {/* 7. MAPA SATELITAL DE FLOTA EN VIVO */}
+        {/* 6. MAPA SATELITAL DE FLOTA EN VIVO */}
         <div id="fleet-live-map-section" style={{ marginTop: 24 }}>
           <FleetLiveMap
             cisternas={cisternasUbicaciones}
             onRefresh={() => fetchStats(false)}
             onSelectCisterna={(placa) => setSelectedCisternaPlaca(placa === selectedCisternaPlaca ? null : placa)}
             selectedCisternaPlaca={selectedCisternaPlaca}
-            focusCoords={mapFocusCoords}
           />
-        </div>
-
-        {/* 8. REGISTRO EN VIVO DE ENTREGAS FISCALIZADAS */}
-        <div className="chart-panel full-width-panel" style={{ marginTop: 24 }}>
-          <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <h2 className="panel-title">💧 Registro en Tiempo Real de Entregas Fiscalizadas</h2>
-                {selectedCisternaPlaca && (
-                  <span style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    background: '#e0f2fe',
-                    color: '#0369a1',
-                    border: '1px solid #bae6fd',
-                    padding: '2px 10px',
-                    borderRadius: 999,
-                    fontSize: 12,
-                    fontWeight: 700
-                  }}>
-                    Filtrando por cisterna: <strong>{selectedCisternaPlaca}</strong>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCisternaPlaca(null)}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#0284c7', fontWeight: 900, padding: 0 }}
-                      title="Quitar filtro de cisterna"
-                    >
-                      ✕
-                    </button>
-                  </span>
-                )}
-              </div>
-              <p className="panel-subtitle">Evidencia fotográfica, coordenadas GPS y padrón verificado</p>
-            </div>
-          </div>
-
-          <div className="table-responsive-wrap">
-            <table className="mini-data-table full-table">
-              <thead>
-                <tr>
-                  <th>Hora / Fecha</th>
-                  <th>Beneficiario (PUB)</th>
-                  <th>DNI</th>
-                  <th>Sector / Asentamiento</th>
-                  <th>Cisterna</th>
-                  <th>Litros Despachados</th>
-                  <th>Verificación</th>
-                  <th>Acta / Foto</th>
-                  <th>Ubicación GPS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entregasFiltradas.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>
-                      {selectedCisternaPlaca
-                        ? `No hay entregas registradas para la cisterna ${selectedCisternaPlaca}`
-                        : 'No hay entregas recientes registradas'}
-                    </td>
-                  </tr>
-                ) : (
-                  entregasFiltradas.map((ent) => (
-                    <tr key={ent.id}>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 13 }}>
-                          {(() => {
-                            if (!ent.fecha_hora) return '-';
-                            const d = new Date(ent.fecha_hora);
-                            if (isNaN(d.getTime()) || d.getFullYear() < 2020) {
-                              const parts = String(ent.fecha_hora).split(' ');
-                              return parts[0] || ent.fecha_hora;
-                            }
-                            return d.toLocaleDateString('es-PE');
-                          })()}
-                        </div>
-                        <div style={{ fontSize: 11, color: '#64748b', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span>🕒</span>
-                          <span>
-                            {(() => {
-                              if (!ent.fecha_hora) return '';
-                              const d = new Date(ent.fecha_hora);
-                              if (isNaN(d.getTime()) || d.getFullYear() < 2020) {
-                                const parts = String(ent.fecha_hora).split(' ');
-                                return parts[1] || '';
-                              }
-                              return d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
-                            })()}
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="user-cell">
-                          <span className="avatar-mini">👤</span>
-                          <strong>{ent.beneficiario}</strong>
-                        </div>
-                      </td>
-                      <td className="font-mono">{ent.dni}</td>
-                      <td>
-                        <span className="sector-pill">📍 {ent.sector}</span>
-                      </td>
-                      <td>
-                        {ent.cisterna_placa ? (
-                          <span
-                            style={{
-                              background: '#f1f5f9',
-                              border: '1px solid #cbd5e1',
-                              padding: '2px 8px',
-                              borderRadius: 6,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              cursor: 'pointer'
-                            }}
-                            onClick={() => setSelectedCisternaPlaca(ent.cisterna_placa || null)}
-                            title="Filtrar por esta cisterna"
-                          >
-                            🚛 {ent.cisterna_placa}
-                          </span>
-                        ) : (
-                          <span style={{ color: '#94a3b8' }}>-</span>
-                        )}
-                      </td>
-                      <td className="font-mono text-cyan" style={{ fontWeight: 700 }}>
-                        {Number(ent.litros_entregados).toLocaleString('es-PE')} L
-                      </td>
-                      <td>
-                        <span className="sync-chip synced">
-                          <span className="chip-dot"></span> GPS Conforme
-                        </span>
-                      </td>
-                      <td>
-                        {ent.foto_url ? (
-                          <button
-                            type="button"
-                            className="btn-view-evidence"
-                            onClick={() => setSelectedPhotoModal(`${API_BASE_URL}${ent.foto_url}`)}
-                            title="Ver evidencia fotográfica"
-                          >
-                            📷 Ver Acta
-                          </button>
-                        ) : (
-                          <span className="text-muted" style={{ fontSize: 11 }}>Sin foto</span>
-                        )}
-                      </td>
-                      <td>
-                        {ent.latitud && ent.longitud ? (
-                          <button
-                            type="button"
-                            className="btn-map-locate"
-                            onClick={() => {
-                              setMapFocusCoords({ lat: Number(ent.latitud), lng: Number(ent.longitud) });
-                              const mapEl = document.getElementById('fleet-live-map-section');
-                              if (mapEl) {
-                                mapEl.scrollIntoView({ behavior: 'smooth' });
-                              }
-                            }}
-                            title="Ver ubicación exacta en el mapa de flota"
-                          >
-                            📍 Localizar
-                          </button>
-                        ) : (
-                          <span className="text-muted" style={{ fontSize: 11 }}>Sin GPS</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
         </div>
       </main>
 
-      {/* 9. MODAL PARA AMPLIAR EVIDENCIA FOTOGRÁFICA */}
-      {selectedPhotoModal && (
-        <div className="photo-modal-overlay" onClick={() => setSelectedPhotoModal(null)}>
-          <div className="photo-modal-content" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="btn-close-modal"
-              onClick={() => setSelectedPhotoModal(null)}
-              title="Cerrar modal"
-            >
-              ✕
-            </button>
-            <div className="modal-header-photo">
-              <h3>Acta / Evidencia Fotográfica de Entrega</h3>
-              <p>Convenio PNSU • EPS Moyobamba S.A.</p>
-            </div>
-            <img src={selectedPhotoModal} alt="Evidencia de entrega" className="enlarged-photo" />
-          </div>
-        </div>
-      )}
-
-      {/* 10. TOAST NOTIFICATION */}
+      {/* 7. TOAST NOTIFICATION */}
       {copiedToast && (
         <div className="public-toast">
           <span>✅</span>
