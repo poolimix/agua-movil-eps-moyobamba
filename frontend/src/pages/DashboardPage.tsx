@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import Layout from '../components/Layout';
 import api from '../config/api';
 import FleetLiveMap from '../components/FleetLiveMap';
@@ -27,27 +26,12 @@ interface CalidadHistoricoItem {
   conductor: string;
 }
 
-interface EntregaReciente {
-  id: number;
-  litros_entregados: string | number;
-  fecha_hora: string;
-  beneficiario: string;
-  dni: string;
-  sector: string;
-  cisterna_placa?: string;
-  latitud?: number | string | null;
-  longitud?: number | string | null;
-  sincronizado: number;
-  foto_url: string;
-}
-
 export default function DashboardPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
   const [selectedCisternaPlaca, setSelectedCisternaPlaca] = useState<string | null>(null);
-  const [mapFocusCoords, setMapFocusCoords] = useState<{ lat: number; lng: number; label?: string } | null>(null);
 
   // Date Range Filter States
   const [startDate, setStartDate] = useState<string>('');
@@ -257,7 +241,6 @@ export default function DashboardPage() {
   const cisternasUbicaciones = data?.cisternas_ubicaciones || flota.cisternas || [];
   const tendencia: TendenciaItem[] = data?.tendencia || [];
   const calidadHistorico: CalidadHistoricoItem[] = data?.calidadHistorico || [];
-  const ultimasEntregas: EntregaReciente[] = data?.ultimasEntregas || [];
 
   // Normalización de fechas para gráfico de tendencia (date-fns)
   const tendenciaSaneada = tendencia.map((t) => ({
@@ -267,11 +250,6 @@ export default function DashboardPage() {
 
   // Validación de integridad operativa de la flota
   const driverAlerts = validateDriverAssignmentSanity(cisternasUbicaciones);
-
-  // Sincronización Map-to-Table: Filtrado interactivo por cisterna seleccionada
-  const entregasFiltradas = selectedCisternaPlaca
-    ? ultimasEntregas.filter((e) => e.cisterna_placa === selectedCisternaPlaca)
-    : ultimasEntregas;
 
   return (
     <Layout>
@@ -562,188 +540,7 @@ export default function DashboardPage() {
             onRefresh={() => fetchStats(false)} 
             onSelectCisterna={(placa) => setSelectedCisternaPlaca(placa === selectedCisternaPlaca ? null : placa)}
             selectedCisternaPlaca={selectedCisternaPlaca}
-            focusCoords={mapFocusCoords}
           />
-        </div>
-
-        {/* LIVE RECENT ACTIVITY: ULTIMAS ENTREGAS */}
-        <div className="chart-panel full-width-panel">
-          <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <h2 className="panel-title">💧 Registro en Vivo de Entregas Fiscalizadas</h2>
-                {selectedCisternaPlaca && (
-                  <span style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    background: '#e0f2fe',
-                    color: '#0369a1',
-                    border: '1px solid #bae6fd',
-                    padding: '2px 10px',
-                    borderRadius: 999,
-                    fontSize: 12,
-                    fontWeight: 700
-                  }}>
-                    Filtrando por cisterna: <strong>{selectedCisternaPlaca}</strong>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCisternaPlaca(null)}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#0284c7', fontWeight: 900, padding: 0 }}
-                      title="Quitar filtro de cisterna"
-                    >
-                      ✕
-                    </button>
-                  </span>
-                )}
-              </div>
-              <p className="panel-subtitle">Últimas cargas despachadas con verificación satelital GPS y firmas digitales</p>
-            </div>
-            <Link to="/entregas" className="view-all-link">Ver todas las actas &rarr;</Link>
-          </div>
-
-          <div className="table-responsive-wrap">
-            <table className="mini-data-table full-table">
-              <thead>
-                <tr>
-                  <th>Hora / Fecha</th>
-                  <th>Beneficiario (PUB)</th>
-                  <th>DNI</th>
-                  <th>Sector / Asentamiento</th>
-                  <th>Cisterna</th>
-                  <th>Litros Despachados</th>
-                  <th>Verificación</th>
-                  <th>Acta / Foto</th>
-                  <th>Acción GPS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entregasFiltradas.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>
-                      {selectedCisternaPlaca 
-                        ? `No hay entregas registradas para la cisterna ${selectedCisternaPlaca}` 
-                        : 'No hay entregas recientes registradas'}
-                    </td>
-                  </tr>
-                ) : (
-                  entregasFiltradas.map((ent) => (
-                    <tr key={ent.id}>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 13 }}>
-                          {(() => {
-                            if (!ent.fecha_hora) return '-';
-                            const d = new Date(ent.fecha_hora);
-                            if (isNaN(d.getTime()) || d.getFullYear() < 2020) {
-                              const parts = String(ent.fecha_hora).split(' ');
-                              return parts[0] || ent.fecha_hora;
-                            }
-                            return d.toLocaleDateString('es-PE');
-                          })()}
-                        </div>
-                        <div style={{ fontSize: 11, color: '#64748b', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span>🕒</span>
-                          <span>
-                            {(() => {
-                              if (!ent.fecha_hora) return '';
-                              const d = new Date(ent.fecha_hora);
-                              if (isNaN(d.getTime()) || d.getFullYear() < 2020) {
-                                const parts = String(ent.fecha_hora).split(' ');
-                                return parts[1] || '';
-                              }
-                              return d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
-                            })()}
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="user-cell">
-                          <span className="avatar-mini">👤</span>
-                          <strong>{ent.beneficiario}</strong>
-                        </div>
-                      </td>
-                      <td className="font-mono">{ent.dni}</td>
-                      <td>
-                        <span className="sector-pill">📍 {ent.sector}</span>
-                      </td>
-                      <td>
-                        {ent.cisterna_placa ? (
-                          <span 
-                            style={{
-                              background: '#f1f5f9',
-                              border: '1px solid #cbd5e1',
-                              padding: '2px 8px',
-                              borderRadius: 6,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              cursor: 'pointer'
-                            }}
-                            onClick={() => setSelectedCisternaPlaca(ent.cisterna_placa || null)}
-                            title="Filtrar por esta cisterna"
-                          >
-                            🚛 {ent.cisterna_placa}
-                          </span>
-                        ) : (
-                          <span 
-                            style={{
-                              background: '#f1f5f9',
-                              border: '1px solid #cbd5e1',
-                              padding: '2px 8px',
-                              borderRadius: 6,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              color: '#334155',
-                              cursor: 'pointer'
-                            }}
-                            onClick={() => setSelectedCisternaPlaca('CAT-849')}
-                            title="Filtrar por esta cisterna"
-                          >
-                            🚛 CAT-849
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <span className="litros-pill">🚰 {Number(ent.litros_entregados).toLocaleString('es-PE')} L</span>
-                      </td>
-                      <td>
-                        <span className="badge-gps-ok">📡 GPS & Firma OK</span>
-                      </td>
-                      <td>
-                        {ent.foto_url ? (
-                          <span className="badge-foto-ok">📸 Foto Evidencia</span>
-                        ) : (
-                          <span className="badge-firma-ok">✍️ Firma Digital</span>
-                        )}
-                      </td>
-                      <td>
-                        {ent.latitud && ent.longitud ? (
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            style={{ padding: '3px 8px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                            onClick={() => {
-                              setMapFocusCoords({
-                                lat: Number(ent.latitud),
-                                lng: Number(ent.longitud),
-                                label: `${ent.beneficiario} • ${ent.sector}`
-                              });
-                              const el = document.getElementById('fleet-live-map-section');
-                              el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            }}
-                            title="Ver en mapa satelital GPS"
-                          >
-                            🎯 Enfocar GPS
-                          </button>
-                        ) : (
-                          <span style={{ color: '#94a3b8', fontSize: 11 }}>Sin GPS</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
         </div>
       </div>
     </Layout>
