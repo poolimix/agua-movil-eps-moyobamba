@@ -1111,6 +1111,7 @@ export const registrarEntregaGrupalSector = async (req: Request, res: Response) 
          LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
          WHERE (e.fecha_asignada::text = $1 OR TO_CHAR(e.fecha_hora, 'YYYY-MM-DD') = $1)
            AND UPPER(TRIM(COALESCE(b.sector_aahh, b.sector, ''))) = UPPER(TRIM($2))
+           AND COALESCE(e.lote_deposito_id, '') NOT LIKE 'IMP-HIST-%'
            AND (e.lote_deposito_id IS NOT NULL OR e.local_id LIKE 'dep-%' OR e.observaciones_entrega ILIKE '%Depósito Único%')
          GROUP BY COALESCE(e.lote_deposito_id, 'LOTE-PREVIO')
          LIMIT 1`,
@@ -1263,8 +1264,9 @@ export const registrarEntregaGrupalSector = async (req: Request, res: Response) 
            SELECT SUM(e.litros_entregados)
            FROM entregas_agua e
            WHERE e.beneficiario_id = b.id
-             AND COALESCE(e.fecha_asignada::text, TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) >= $2
-             AND COALESCE(e.fecha_asignada::text, TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) <= $3
+             AND COALESCE(e.lote_deposito_id, '') NOT LIKE 'IMP-HIST-%'
+             AND COALESCE(NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) >= $2
+             AND COALESCE(NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) <= $3
          ), 0)::numeric as entregado_semana
        FROM beneficiarios b
        WHERE b.id = ANY($1::int[])`,
@@ -1280,8 +1282,9 @@ export const registrarEntregaGrupalSector = async (req: Request, res: Response) 
              SELECT SUM(e.litros_entregados)
              FROM entregas_agua e
              WHERE e.beneficiario_id = b.id
-               AND COALESCE(e.fecha_asignada::text, TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) >= $2
-               AND COALESCE(e.fecha_asignada::text, TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) <= $3
+               AND COALESCE(e.lote_deposito_id, '') NOT LIKE 'IMP-HIST-%'
+               AND COALESCE(NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) >= $2
+               AND COALESCE(NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) <= $3
            ), 0)::numeric as entregado_semana
          FROM beneficiarios b
          WHERE b.id = ANY($1::int[])`,

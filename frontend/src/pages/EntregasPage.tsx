@@ -32,8 +32,18 @@ interface Entrega {
   precision_gps?: number | string | null;
   altitud?: number | string | null;
   fecha_captura?: string;
+  fecha_asignada?: string | null;
   fecha_hora: string;
 }
+
+const toLocalIsoDate = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const getEntregaFechaIso = (e: { fecha_asignada?: string | null; fecha_captura?: string; fecha_hora?: string }) =>
+  String(e.fecha_asignada || e.fecha_captura || e.fecha_hora || '').slice(0, 10);
+
+const isHistoricalRegularizacion = (e: { lote_deposito_id?: string | null; local_id?: string }) =>
+  String(e.lote_deposito_id || '').startsWith('IMP-HIST-') || String(e.local_id || '').startsWith('imp-hist-');
 
 export default function EntregasPage() {
   const [entregas, setEntregas] = useState<Entrega[]>([]);
@@ -55,7 +65,7 @@ export default function EntregasPage() {
   const [sectorDeposito, setSectorDeposito] = useState('');
   const [programacionIdDeposito, setProgramacionIdDeposito] = useState<string>('');
   const [litrosTotalesDeposito, setLitrosTotalesDeposito] = useState('19000');
-  const [fechaDeposito, setFechaDeposito] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fechaDeposito, setFechaDeposito] = useState(() => toLocalIsoDate(new Date()));
   const [observacionesDeposito, setObservacionesDeposito] = useState('');
   const [selectedBenefIdsDeposito, setSelectedBenefIdsDeposito] = useState<number[]>([]);
   const [searchBenefDeposito, setSearchBenefDeposito] = useState('');
@@ -237,9 +247,19 @@ export default function EntregasPage() {
     monday.setDate(base.getDate() - diffToMonday);
     const sunday = new Date(monday);
     sunday.setDate(monday.getDate() + 6);
+    const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+    const diasSemana = Array.from({ length: 7 }, (_, i) => {
+      const dt = new Date(monday);
+      dt.setDate(monday.getDate() + i);
+      return {
+        iso: toLocalIsoDate(dt),
+        label: `${dayNames[i]} ${String(dt.getDate()).padStart(2, '0')}`,
+      };
+    });
     return {
-      lunesIso: monday.toISOString().slice(0, 10),
-      domingoIso: sunday.toISOString().slice(0, 10),
+      lunesIso: toLocalIsoDate(monday),
+      domingoIso: toLocalIsoDate(sunday),
+      diasSemana,
       etiquetaSemana: `${monday.toLocaleDateString('es-PE', { day: '2-digit', month: 'short' })} al ${sunday.toLocaleDateString('es-PE', { day: '2-digit', month: 'short' })}`,
     };
   };
@@ -266,8 +286,9 @@ export default function EntregasPage() {
 
     let entregadoSemanaActual = 0;
     for (const e of entregas) {
+      if (isHistoricalRegularizacion(e)) continue;
       if (marcadosSet.has(Number(e.beneficiario_id))) {
-        const fStr = (e.fecha_captura || e.fecha_hora || '').slice(0, 10);
+        const fStr = getEntregaFechaIso(e);
         if (fStr >= lunesIso && fStr <= domingoIso) {
           entregadoSemanaActual += Number(e.litros_entregados || 0);
         }
@@ -296,7 +317,8 @@ export default function EntregasPage() {
     const { lunesIso, domingoIso } = getRangoSemanaIso(fechaBaseStr);
     const entregadoMap = new Map<number, number>();
     for (const e of entregas) {
-      const fStr = (e.fecha_captura || e.fecha_hora || '').slice(0, 10);
+      if (isHistoricalRegularizacion(e)) continue;
+      const fStr = getEntregaFechaIso(e);
       if (fStr >= lunesIso && fStr <= domingoIso) {
         const bId = Number(e.beneficiario_id);
         entregadoMap.set(bId, (entregadoMap.get(bId) || 0) + Number(e.litros_entregados || 0));
@@ -368,6 +390,21 @@ export default function EntregasPage() {
     }
   };
 
+  const handleChangeFechaDepositoWeb = (nuevaFecha: string) => {
+    if (!nuevaFecha) return;
+    setFechaDeposito(nuevaFecha);
+    const { idsSeleccionados } = obtenerBeneficiariosPendientesSector(beneficiariosList, sectorDeposito, nuevaFecha);
+    setSelectedBenefIdsDeposito(idsSeleccionados);
+    const calc = calcularEstimadoSemanalParaIds(beneficiariosList, idsSeleccionados, nuevaFecha);
+    const sugDiario =
+      calc.restanteAntesDeHoy > 0 && calc.cuotaDiariaTotal > 0
+        ? Math.min(calc.cuotaDiariaTotal, calc.restanteAntesDeHoy)
+        : calc.cuotaDiariaTotal > 0
+        ? calc.cuotaDiariaTotal
+        : calc.restanteAntesDeHoy;
+    if (sugDiario > 0) setLitrosTotalesDeposito(String(sugDiario));
+  };
+
   const handleChangeSectorDepositoWeb = (nuevoSector: string) => {
     setSectorDeposito(nuevoSector);
     const { idsSeleccionados } = obtenerBeneficiariosPendientesSector(beneficiariosList, nuevoSector, fechaDeposito);
@@ -417,7 +454,8 @@ export default function EntregasPage() {
 
     // Validación anti-duplicado local para mismo sector y misma fecha
     const entregasMismoDiaSector = entregas.filter((item) => {
-      const fStr = (item.fecha_captura || item.fecha_hora || '').slice(0, 10);
+      if (isHistoricalRegularizacion(item)) return false;
+      const fStr = getEntregaFechaIso(item);
       const secMatch = (item.sector || '').trim().toUpperCase() === sectorDeposito.trim().toUpperCase();
       const isDep =
         Boolean(item.lote_deposito_id) ||
@@ -1383,7 +1421,7 @@ export default function EntregasPage() {
         const litrosPorBenef = totalMarcados > 0 ? Math.round((litrosNum / totalMarcados) * 100) / 100 : 0;
 
         // Cálculos semanales basados en los beneficiarios marcados y la fecha de entrega seleccionada
-        const { lunesIso, domingoIso, etiquetaSemana } = getRangoSemanaIso(fechaDeposito);
+        const { lunesIso, domingoIso, diasSemana, etiquetaSemana } = getRangoSemanaIso(fechaDeposito);
         const {
           cuotaSemanalTotal,
           cuotaDiariaTotal,
@@ -1397,11 +1435,16 @@ export default function EntregasPage() {
         const porcentajeAvanceSemanal =
           cuotaSemanalTotal > 0 ? Math.min(100, Math.round((totalSemanaConHoy / cuotaSemanalTotal) * 1000) / 10) : 0;
 
-        // Mapa de lo ya entregado en la semana por cada beneficiario individual
+        // Mapa de lo ya entregado en la semana por cada beneficiario individual (excluye regularización histórica global)
         const entregadoSemanaPorBenefMap = new Map<number, number>();
+        const diasConEntregaSector = new Set<string>();
         for (const e of entregas) {
-          const fStr = (e.fecha_captura || e.fecha_hora || '').slice(0, 10);
+          const fStr = getEntregaFechaIso(e);
           if (fStr >= lunesIso && fStr <= domingoIso) {
+            if ((e.sector || '').trim().toUpperCase() === sectorDeposito.trim().toUpperCase()) {
+              diasConEntregaSector.add(fStr);
+            }
+            if (isHistoricalRegularizacion(e)) continue;
             const bId = Number(e.beneficiario_id);
             entregadoSemanaPorBenefMap.set(
               bId,
@@ -1409,6 +1452,12 @@ export default function EntregasPage() {
             );
           }
         }
+
+        const shiftWeekDeposito = (deltaDays: number) => {
+          const base = new Date(`${fechaDeposito.slice(0, 10)}T12:00:00`);
+          base.setDate(base.getDate() + deltaDays);
+          handleChangeFechaDepositoWeb(toLocalIsoDate(base));
+        };
 
         return (
           <div className="modal-overlay" onClick={() => !savingDeposito && setDepositoModalOpen(false)}>
@@ -1506,8 +1555,44 @@ export default function EntregasPage() {
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
-                    <div style={{ fontSize: 11.5, fontWeight: 800, color: '#0f172a' }}>
-                      📅 Semana {etiquetaSemana}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => shiftWeekDeposito(-7)}
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: 6,
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          color: '#334155',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                        title="Ir a la semana anterior"
+                      >
+                        ◀ Sem. Ant.
+                      </button>
+                      <div style={{ fontSize: 11.5, fontWeight: 800, color: '#0f172a' }}>
+                        📅 Semana {etiquetaSemana}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => shiftWeekDeposito(7)}
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: 6,
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          color: '#334155',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                        title="Ir a la semana siguiente"
+                      >
+                        Sem. Sig. ▶
+                      </button>
                     </div>
                     <span
                       style={{
@@ -1521,6 +1606,47 @@ export default function EntregasPage() {
                     >
                       {totalMarcados} familias ({habitantesTotal} hab.)
                     </span>
+                  </div>
+
+                  {/* Selector rápido de días de la semana (muestra días con entrega ✅ vs pendientes) */}
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 10 }}>
+                    {diasSemana.map((d) => {
+                      const isSelected = fechaDeposito === d.iso;
+                      const yaTiene = diasConEntregaSector.has(d.iso);
+                      return (
+                        <button
+                          key={d.iso}
+                          type="button"
+                          onClick={() => handleChangeFechaDepositoWeb(d.iso)}
+                          style={{
+                            flex: '1 1 auto',
+                            padding: '4px 7px',
+                            borderRadius: 7,
+                            fontSize: 11,
+                            fontWeight: isSelected ? 800 : 600,
+                            cursor: 'pointer',
+                            border: isSelected
+                              ? '1.5px solid #0284c7'
+                              : yaTiene
+                              ? '1px solid #86efac'
+                              : '1px solid #cbd5e1',
+                            background: isSelected
+                              ? '#0284c7'
+                              : yaTiene
+                              ? '#dcfce7'
+                              : '#ffffff',
+                            color: isSelected
+                              ? '#ffffff'
+                              : yaTiene
+                              ? '#166534'
+                              : '#334155',
+                          }}
+                          title={yaTiene ? `${d.iso}: ya registra entrega en ${sectorDeposito}` : `${d.iso}: sin entrega registrada en ${sectorDeposito}`}
+                        >
+                          {d.label} {yaTiene ? '✓' : ''}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="responsive-grid-4col">
@@ -1655,13 +1781,7 @@ export default function EntregasPage() {
                     <input
                       type="date"
                       value={fechaDeposito}
-                      onChange={(e) => {
-                        const nuevaFecha = e.target.value;
-                        setFechaDeposito(nuevaFecha);
-                        const calc = calcularEstimadoSemanalParaIds(beneficiariosList, selectedBenefIdsDeposito, nuevaFecha);
-                        const sug = calc.restanteAntesDeHoy > 0 ? calc.restanteAntesDeHoy : calc.cuotaSemanalTotal;
-                        if (sug > 0) setLitrosTotalesDeposito(String(sug));
-                      }}
+                      onChange={(e) => handleChangeFechaDepositoWeb(e.target.value)}
                       required
                       style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontWeight: 600 }}
                     />
