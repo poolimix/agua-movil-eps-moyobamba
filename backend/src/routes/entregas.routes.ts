@@ -8,6 +8,7 @@ const router = Router();
 router.get('/', entregasController.getAllEntregas);
 router.get('/export-excel', entregasController.exportarEntregasExcel);
 router.get('/export-pdf', entregasController.exportarFormatoPdf);
+router.get('/:id/firma', entregasController.getFirmaEntrega);
 router.get('/:id/pdf', entregasController.generarActaPdf);
 router.post('/sync', entregasController.syncEntregas);
 router.post('/entrega-grupal-sector', upload.single('foto'), entregasController.registrarEntregaGrupalSector);

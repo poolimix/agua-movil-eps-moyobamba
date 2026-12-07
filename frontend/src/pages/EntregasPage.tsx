@@ -23,7 +23,8 @@ interface Entrega {
   saldo_pendiente?: number | string | null;
   estado_entrega?: string | null;
   observaciones_entrega?: string | null;
-  firma_base64: string;
+  firma_base64?: string | null;
+  tiene_firma?: boolean;
   foto_url?: string | null;
   latitud: number | string | null;
   longitud: number | string | null;
@@ -1109,22 +1110,42 @@ export default function EntregasPage() {
                           </button>
                         )}
 
-                        {e.firma_base64 && e.firma_base64.startsWith('data:image') && (
-                          <img
-                            src={e.firma_base64}
-                            alt="Firma"
-                            style={{
-                              height: 30,
-                              maxWidth: 52,
-                              cursor: 'pointer',
-                              border: '1px solid #cbd5e1',
-                              borderRadius: 4,
-                              background: '#fff',
-                              flexShrink: 0,
+                        {(e.tiene_firma || (e.firma_base64 && e.firma_base64.startsWith('data:image'))) && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (e.firma_base64 && e.firma_base64.startsWith('data:image')) {
+                                setSelectedSignature(e.firma_base64);
+                                return;
+                              }
+                              try {
+                                const res = await api.get(`/entregas/${e.id}/firma`);
+                                if (res.data?.firma_base64) {
+                                  setSelectedSignature(res.data.firma_base64);
+                                }
+                              } catch {
+                                dialogAlert({
+                                  title: 'Firma no disponible',
+                                  message: 'No se pudo cargar la firma digital de esta entrega.',
+                                  type: 'warning',
+                                });
+                              }
                             }}
-                            onClick={() => setSelectedSignature(e.firma_base64)}
+                            style={{
+                              background: '#f8fafc',
+                              border: '1px solid #cbd5e1',
+                              color: '#334155',
+                              borderRadius: 6,
+                              padding: '4px 7px',
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
                             title="Clic para ver firma digital completa"
-                          />
+                          >
+                            ✍️ Firma
+                          </button>
                         )}
                       </div>
                     </td>

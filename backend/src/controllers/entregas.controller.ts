@@ -30,6 +30,47 @@ export const getAllEntregas = async (req: Request, res: Response) => {
 
     const whereStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
+    // Obtener placa por defecto una sola vez (evita subconsulta repetida por cada fila)
+    const defaultCisternaRes = await query(
+      `SELECT placa FROM cisternas WHERE estado = 'Activa' OR placa = 'CAT-849' ORDER BY id ASC LIMIT 1`
+    ).catch(() => ({ rows: [] as any[] }));
+    const defaultPlaca = String(defaultCisternaRes.rows[0]?.placa || 'CAT-849');
+
+    // Proyección optimizada SIN firma_base64 (imágenes PNG en base64 pesaban varios MB en el listado)
+    const selectFields = `
+      e.id,
+      e.local_id,
+      e.lote_deposito_id,
+      e.beneficiario_id,
+      e.programacion_id,
+      e.cisterna_id,
+      e.conductor_id,
+      e.cuota_programada,
+      e.litros_entregados,
+      e.saldo_pendiente,
+      e.estado_entrega,
+      e.observaciones_entrega,
+      e.foto_url,
+      e.latitud,
+      e.longitud,
+      e.precision_gps,
+      e.fecha_hora,
+      e.fecha_captura,
+      e.dia_entrega,
+      e.fecha_asignada,
+      e.sincronizado,
+      (e.firma_base64 IS NOT NULL AND e.firma_base64 LIKE 'data:image%') as tiene_firma,
+      b.nombres_apellidos,
+      b.dni,
+      COALESCE(b.calle_direccion, b.direccion, '') as direccion,
+      COALESCE(b.sector_aahh, b.sector, '') as sector,
+      b.num_miembros,
+      b.telefono,
+      COALESCE(c.placa, pc.placa, $${params.length + 1}) as cisterna_placa,
+      p.zona,
+      p.fecha as fecha_programacion
+    `;
+
     if (page || limit) {
       const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
       const limitNum = Math.max(1, parseInt(String(limit), 10) || 20);
@@ -44,17 +85,7 @@ export const getAllEntregas = async (req: Request, res: Response) => {
       const total = parseInt(countRes.rows[0]?.total || '0', 10);
 
       const dataQuery = `
-        SELECT 
-          e.*, 
-          b.nombres_apellidos, 
-          b.dni, 
-          COALESCE(b.calle_direccion, b.direccion, '') as direccion, 
-          COALESCE(b.sector_aahh, b.sector, '') as sector, 
-          b.num_miembros, 
-          b.telefono,
-          COALESCE(c.placa, pc.placa, (SELECT placa FROM cisternas WHERE estado = 'Activa' OR placa = 'CAT-849' ORDER BY id ASC LIMIT 1), 'CAT-849') as cisterna_placa,
-          p.zona, 
-          p.fecha as fecha_programacion
+        SELECT ${selectFields}
         FROM entregas_agua e
         LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
         LEFT JOIN programaciones p ON e.programacion_id = p.id
@@ -62,10 +93,10 @@ export const getAllEntregas = async (req: Request, res: Response) => {
         LEFT JOIN cisternas pc ON p.cisterna_id = pc.id
         ${whereStr}
         ORDER BY e.fecha_hora DESC
-        LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+        LIMIT $${params.length + 2} OFFSET $${params.length + 3}
       `;
 
-      const result = await query(dataQuery, [...params, limitNum, offset]);
+      const result = await query(dataQuery, [...params, defaultPlaca, limitNum, offset]);
 
       return res.json({
         data: result.rows,
@@ -79,17 +110,7 @@ export const getAllEntregas = async (req: Request, res: Response) => {
     }
 
     const result = await query(`
-      SELECT 
-        e.*, 
-        b.nombres_apellidos, 
-        b.dni, 
-        COALESCE(b.calle_direccion, b.direccion, '') as direccion, 
-        COALESCE(b.sector_aahh, b.sector, '') as sector, 
-        b.num_miembros, 
-        b.telefono,
-        COALESCE(c.placa, pc.placa, (SELECT placa FROM cisternas WHERE estado = 'Activa' OR placa = 'CAT-849' ORDER BY id ASC LIMIT 1), 'CAT-849') as cisterna_placa,
-        p.zona, 
-        p.fecha as fecha_programacion
+      SELECT ${selectFields}
       FROM entregas_agua e
       LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
       LEFT JOIN programaciones p ON e.programacion_id = p.id
@@ -97,11 +118,25 @@ export const getAllEntregas = async (req: Request, res: Response) => {
       LEFT JOIN cisternas pc ON p.cisterna_id = pc.id
       ${whereStr}
       ORDER BY e.fecha_hora DESC
-    `, params);
+    `, [...params, defaultPlaca]);
     res.json(result.rows);
   } catch (error: any) {
     console.error('Error fetching entregas:', error);
     res.status(500).json({ message: 'Error fetching entregas', error: error.message });
+  }
+};
+
+export const getFirmaEntrega = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const result = await query('SELECT id, firma_base64 FROM entregas_agua WHERE id = $1 LIMIT 1', [id]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Entrega no encontrada.' });
+    }
+    res.json({ id: result.rows[0].id, firma_base64: result.rows[0].firma_base64 || null });
+  } catch (error: any) {
+    console.error('Error fetching firma entrega:', error);
+    res.status(500).json({ message: 'Error al consultar firma', error: error.message });
   }
 };
 
