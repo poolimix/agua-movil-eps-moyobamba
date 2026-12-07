@@ -77,12 +77,6 @@ export const ExecutiveAnalyticsShowcase: React.FC<ExecutiveAnalyticsProps> = ({
   const totalBeneficiarios = Number(kpis.totalBeneficiarios ?? 0);
   const monto = Number(kpis.montoTotalSoles ?? (volRepartido > 0 ? (volRepartido / 1000) * 39.13 : 0));
 
-  const pctVolumenPNSU = volRepartido > 0 ? Math.min(100, Number(kpis.avanceMetaPct ?? Math.round((volRepartido / 150000) * 100))) : 0;
-  const pctCalidad = Math.min(100, Number(calidad.cumplimiento_pct ?? 0));
-  const pctVales = Math.min(100, Number(vales.tasa_canje ?? 0));
-  const totalFlota = Number(flota.total ?? 0);
-  const operativasFlota = Number(flota.operativas ?? 0);
-  const pctFlota = totalFlota > 0 ? Math.min(100, Math.round((operativasFlota / totalFlota) * 100)) : 0;
   const pctCobertura = totalBeneficiarios > 0 ? Math.min(100, Math.round((familias / totalBeneficiarios) * 100)) : 0;
 
   // Datos para comparativa de barras por día (Lun - Dom)
@@ -118,23 +112,9 @@ export const ExecutiveAnalyticsShowcase: React.FC<ExecutiveAnalyticsProps> = ({
     color: donutColors[i % donutColors.length],
   }));
 
-  // Circunferencia para los 4 anillos concéntricos (SVG Radius)
-  // Anillo 1 (Exterior): r=68, Circ=427
-  // Anillo 2: r=54, Circ=339
-  // Anillo 3: r=40, Circ=251
-  // Anillo 4 (Interior): r=26, Circ=163
-  const calcDash = (r: number, pct: number) => {
-    const c = 2 * Math.PI * r;
-    const strokeDash = (pct / 100) * c;
-    return `${strokeDash} ${c}`;
-  };
-
   const totalProgSemana = dailyBarData.reduce((acc, curr) => acc + curr.Programado, 0);
   const totalEntSemana = dailyBarData.reduce((acc, curr) => acc + curr.Entregado, 0);
   const totalSaldoSemana = Math.max(0, totalProgSemana - totalEntSemana);
-  const scoreGlobal = (pctCalidad > 0 || pctFlota > 0 || pctCobertura > 0 || pctVolumenPNSU > 0)
-    ? Math.round((pctCalidad + pctFlota + pctCobertura + pctVolumenPNSU) / 4)
-    : 0;
 
   return (
     <div className="executive-showcase-container">
@@ -410,163 +390,6 @@ export const ExecutiveAnalyticsShowcase: React.FC<ExecutiveAnalyticsProps> = ({
                 <strong className="comp-pill-num" style={{ color: '#f59e0b' }}>
                   {totalSaldoSemana.toLocaleString()} L
                 </strong>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* PANEL B: EFICIENCIA GLOBAL (ESTILO "MAGNA" DE LA REFERENCIA: BARRAS HORIZONTALES + ANILLOS CONCÉNTRICOS) */}
-        <div className="visual-panel panel-concentric-radial">
-          <div className="visual-panel-header">
-            <div>
-              <div className="panel-badge-kpi">🎯 RENDIMIENTO GLOBAL</div>
-              <h3 className="visual-panel-title">Índices de Gestión Operativa</h3>
-              <p className="visual-panel-subtitle">Evaluación simultánea de los 4 ejes PNSU</p>
-            </div>
-            <div className="efficiency-score-tag">
-              <span className="score-num">
-                {scoreGlobal}%
-              </span>
-              <span className="score-lbl">GLOBAL</span>
-            </div>
-          </div>
-
-          <div className="magna-layout-split">
-            {/* 1. BARRAS HORIZONTALES RANKING (01, 02, 03, 04) */}
-            <div className="magna-bars-column">
-              {/* Barra 01: Volumen PNSU */}
-              <div className="magna-bar-row">
-                <span className="magna-row-num">01</span>
-                <div className="magna-bar-content">
-                  <div className="magna-bar-header">
-                    <span className="magna-bar-title">Volumen PNSU</span>
-                    <span className="magna-bar-pct" style={{ color: '#0284c7' }}>{pctVolumenPNSU}%</span>
-                  </div>
-                  <div className="magna-bar-track">
-                    <div className="magna-bar-fill fill-blue" style={{ width: `${Math.max(4, pctVolumenPNSU)}%` }} />
-                  </div>
-                </div>
-              </div>
-
-              {/* Barra 02: Calidad Sanitaria */}
-              <div className="magna-bar-row">
-                <span className="magna-row-num">02</span>
-                <div className="magna-bar-content">
-                  <div className="magna-bar-header">
-                    <span className="magna-bar-title">Calidad (Cloro)</span>
-                    <span className="magna-bar-pct" style={{ color: '#10b981' }}>{pctCalidad}%</span>
-                  </div>
-                  <div className="magna-bar-track">
-                    <div className="magna-bar-fill fill-green" style={{ width: `${pctCalidad}%` }} />
-                  </div>
-                </div>
-              </div>
-
-              {/* Barra 03: Vales Canjeados */}
-              <div className="magna-bar-row">
-                <span className="magna-row-num">03</span>
-                <div className="magna-bar-content">
-                  <div className="magna-bar-header">
-                    <span className="magna-bar-title">Vales Canjeados</span>
-                    <span className="magna-bar-pct" style={{ color: '#8b5cf6' }}>{pctVales}%</span>
-                  </div>
-                  <div className="magna-bar-track">
-                    <div className="magna-bar-fill fill-purple" style={{ width: `${Math.max(4, pctVales)}%` }} />
-                  </div>
-                </div>
-              </div>
-
-              {/* Barra 04: Flota en Ruta */}
-              <div className="magna-bar-row">
-                <span className="magna-row-num">04</span>
-                <div className="magna-bar-content">
-                  <div className="magna-bar-header">
-                    <span className="magna-bar-title">Flota Operativa</span>
-                    <span className="magna-bar-pct" style={{ color: '#06b6d4' }}>{pctFlota}%</span>
-                  </div>
-                  <div className="magna-bar-track">
-                    <div className="magna-bar-fill fill-cyan" style={{ width: `${pctFlota}%` }} />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 2. GRÁFICO CIRCULAR CONCÉNTRICO (CONCENTRIC MULTI-RING GAUGE) */}
-            <div className="magna-gauge-column">
-              <div className="concentric-gauge-wrap">
-                <svg viewBox="0 0 160 160" className="concentric-svg">
-                  {/* Background Track Rings */}
-                  <circle cx="80" cy="80" r="68" fill="none" stroke="#f1f5f9" strokeWidth="8" />
-                  <circle cx="80" cy="80" r="54" fill="none" stroke="#f1f5f9" strokeWidth="8" />
-                  <circle cx="80" cy="80" r="40" fill="none" stroke="#f1f5f9" strokeWidth="8" />
-                  <circle cx="80" cy="80" r="26" fill="none" stroke="#f1f5f9" strokeWidth="8" />
-
-                  {/* Anillo 1: Volumen PNSU (Azul #0284c7) */}
-                  <circle
-                    cx="80"
-                    cy="80"
-                    r="68"
-                    fill="none"
-                    stroke="#0284c7"
-                    strokeWidth="8"
-                    strokeDasharray={calcDash(68, Math.max(5, pctVolumenPNSU))}
-                    strokeLinecap="round"
-                    transform="rotate(-90 80 80)"
-                  />
-
-                  {/* Anillo 2: Calidad Sanitaria (Verde #10b981) */}
-                  <circle
-                    cx="80"
-                    cy="80"
-                    r="54"
-                    fill="none"
-                    stroke="#10b981"
-                    strokeWidth="8"
-                    strokeDasharray={calcDash(54, Math.max(5, pctCalidad))}
-                    strokeLinecap="round"
-                    transform="rotate(-90 80 80)"
-                  />
-
-                  {/* Anillo 3: Flota Operativa (Cyan #06b6d4) */}
-                  <circle
-                    cx="80"
-                    cy="80"
-                    r="40"
-                    fill="none"
-                    stroke="#06b6d4"
-                    strokeWidth="8"
-                    strokeDasharray={calcDash(40, Math.max(5, pctFlota))}
-                    strokeLinecap="round"
-                    transform="rotate(-90 80 80)"
-                  />
-
-                  {/* Anillo 4: Cobertura Vales (Violeta #8b5cf6) */}
-                  <circle
-                    cx="80"
-                    cy="80"
-                    r="26"
-                    fill="none"
-                    stroke="#8b5cf6"
-                    strokeWidth="8"
-                    strokeDasharray={calcDash(26, Math.max(5, pctCobertura))}
-                    strokeLinecap="round"
-                    transform="rotate(-90 80 80)"
-                  />
-                </svg>
-
-                {/* Centro del radar concéntrico */}
-                <div className="concentric-center-label">
-                  <span className="center-water-icon">💧</span>
-                  <span className="center-title-tag">EPS</span>
-                </div>
-              </div>
-
-              {/* Leyenda de los 4 Anillos */}
-              <div className="concentric-legend-row">
-                <span className="c-legend-item"><span className="c-dot dot-blue" />Vol</span>
-                <span className="c-legend-item"><span className="c-dot dot-green" />Cal</span>
-                <span className="c-legend-item"><span className="c-dot dot-cyan" />Flo</span>
-                <span className="c-legend-item"><span className="c-dot dot-purple" />Cob</span>
               </div>
             </div>
           </div>
