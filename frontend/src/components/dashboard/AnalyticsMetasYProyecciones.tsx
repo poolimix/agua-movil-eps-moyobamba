@@ -183,7 +183,7 @@ export default function AnalyticsMetasYProyecciones({
               Objetivo Global de Distribución y Abastecimiento Gratuito
             </h2>
             <p style={{ margin: '4px 0 0', fontSize: 13, color: '#cbd5e1' }}>
-              Meta reglamentaria: <strong>50 L/hab/día</strong> (350 L/semana por vale de 7 días) • Total Presupuestado: <strong>S/. 586,912.74</strong>
+              Meta reglamentaria: <strong>{objetivoGlobal?.dotacion_diaria_litros ?? 50} L/hab/día</strong> ({(objetivoGlobal?.dotacion_diaria_litros ?? 50) * (objetivoGlobal?.dias_entrega_semanal ?? 7)} L/semana por vale de {objetivoGlobal?.dias_entrega_semanal ?? 7} días) • Total Presupuestado: <strong>S/. {presupuestoActual.total_programado.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
             </p>
           </div>
 
