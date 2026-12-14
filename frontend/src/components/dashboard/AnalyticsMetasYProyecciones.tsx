@@ -311,6 +311,12 @@ export default function AnalyticsMetasYProyecciones({
         </div>
 
         {/* GRÁFICO DE BARRAS AGRUPADAS: PROGRAMADO (AZUL), GIRADO (NARANJA), COMPROMETIDO (PÚRPURA) */}
+        {presupuestoActual.meses.length === 0 ? (
+          <div style={{ padding: '28px 16px', textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: 12, border: '1px dashed #cbd5e1', fontSize: 13 }}>
+            No se registran entregas de agua ni ejecución presupuestal en el rango de fechas seleccionado.
+          </div>
+        ) : (
+        <>
         <div style={{ height: 320, width: '100%', marginBottom: 18 }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={presupuestoActual.meses} margin={{ top: 15, right: 15, left: 10, bottom: 15 }}>
@@ -408,6 +414,8 @@ export default function AnalyticsMetasYProyecciones({
             </tbody>
           </table>
         </div>
+        </>
+        )}
       </div>
 
       {/* ─── GRÁFICO: ENTREGAS POR SECTORES CON TOGGLE SEMANAL / MENSUAL ─── */}

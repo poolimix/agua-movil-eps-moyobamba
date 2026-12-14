@@ -16,10 +16,15 @@ export const getStats = async (req: Request, res: Response) => {
       : new Date().getFullYear();
 
     // Si no hay rango manual, filtrar automáticamente por el Año Fiscal seleccionado (YYYY-01-01 a YYYY-12-31)
+    const isManualDateFilter = Boolean(fecha_inicio || fecha_fin);
     const effectiveStart = fecha_inicio || (!fecha_fin ? `${anioFiscal}-01-01` : undefined);
     const effectiveEnd = fecha_fin || (!fecha_inicio ? `${anioFiscal}-12-31` : undefined);
 
+    const deliveryDateExpr = `COALESCE(NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(fecha_hora, 'YYYY-MM-DD'))`;
+    const deliveryDateExprE = `COALESCE(NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(e.fecha_hora, 'YYYY-MM-DD'))`;
+
     let entregasWhere = '';
+    let entregasWhereE = '';
     let calidadWhere = '';
     let valesWhere = '';
     const paramsEntregas: any[] = [];
@@ -27,24 +32,27 @@ export const getStats = async (req: Request, res: Response) => {
     const paramsVales: any[] = [];
 
     if (effectiveStart && effectiveEnd) {
-      entregasWhere = 'WHERE fecha_hora >= $1 AND fecha_hora <= $2';
+      entregasWhere = `WHERE ${deliveryDateExpr} >= $1 AND ${deliveryDateExpr} <= $2`;
+      entregasWhereE = `WHERE ${deliveryDateExprE} >= $1 AND ${deliveryDateExprE} <= $2`;
       calidadWhere = 'WHERE fecha_hora >= $1 AND fecha_hora <= $2';
       valesWhere = 'WHERE created_at >= $1 AND created_at <= $2';
-      paramsEntregas.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
+      paramsEntregas.push(effectiveStart, effectiveEnd);
       paramsCalidad.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
       paramsVales.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
     } else if (effectiveStart) {
-      entregasWhere = 'WHERE fecha_hora >= $1';
+      entregasWhere = `WHERE ${deliveryDateExpr} >= $1`;
+      entregasWhereE = `WHERE ${deliveryDateExprE} >= $1`;
       calidadWhere = 'WHERE fecha_hora >= $1';
       valesWhere = 'WHERE created_at >= $1';
-      paramsEntregas.push(`${effectiveStart} 00:00:00`);
+      paramsEntregas.push(effectiveStart);
       paramsCalidad.push(`${effectiveStart} 00:00:00`);
       paramsVales.push(`${effectiveStart} 00:00:00`);
     } else if (effectiveEnd) {
-      entregasWhere = 'WHERE fecha_hora <= $1';
+      entregasWhere = `WHERE ${deliveryDateExpr} <= $1`;
+      entregasWhereE = `WHERE ${deliveryDateExprE} <= $1`;
       calidadWhere = 'WHERE fecha_hora <= $1';
       valesWhere = 'WHERE created_at <= $1';
-      paramsEntregas.push(`${effectiveEnd} 23:59:59`);
+      paramsEntregas.push(effectiveEnd);
       paramsCalidad.push(`${effectiveEnd} 23:59:59`);
       paramsVales.push(`${effectiveEnd} 23:59:59`);
     }
@@ -73,12 +81,12 @@ export const getStats = async (req: Request, res: Response) => {
         COALESCE(SUM(e.litros_entregados), 0) as total_litros,
         COUNT(DISTINCT e.beneficiario_id) as familias_atendidas,
         COALESCE(SUM(b.num_miembros), 0) as poblacion_beneficiada,
-        MIN(TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) as fecha_min,
-        MAX(TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')) as fecha_max,
-        MAX(CASE WHEN e.lote_deposito_id LIKE 'IMP-HIST-%' THEN TO_CHAR(e.fecha_hora, 'YYYY-MM-DD') END) as fecha_max_regularizada
+        MIN(${deliveryDateExprE}) as fecha_min,
+        MAX(${deliveryDateExprE}) as fecha_max,
+        MAX(CASE WHEN e.lote_deposito_id LIKE 'IMP-HIST-%' THEN ${deliveryDateExprE} END) as fecha_max_regularizada
       FROM entregas_agua e
       LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
-      ${entregasWhere.replace(/fecha_hora/g, 'e.fecha_hora')}
+      ${entregasWhereE}
     `;
     const entregasRes = await query(entregasSql, paramsEntregas);
 
@@ -209,16 +217,18 @@ export const getStats = async (req: Request, res: Response) => {
       `;
 
       const secParams: any[] = [];
+      let secDateJoinCond = '';
       if (effectiveStart && effectiveEnd) {
-        secSql += ` AND e.fecha_hora >= $1 AND e.fecha_hora <= $2 `;
-        secParams.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
+        secDateJoinCond = ` AND ${deliveryDateExprE} >= $1 AND ${deliveryDateExprE} <= $2 `;
+        secParams.push(effectiveStart, effectiveEnd);
       } else if (effectiveStart) {
-        secSql += ` AND e.fecha_hora >= $1 `;
-        secParams.push(`${effectiveStart} 00:00:00`);
+        secDateJoinCond = ` AND ${deliveryDateExprE} >= $1 `;
+        secParams.push(effectiveStart);
       } else if (effectiveEnd) {
-        secSql += ` AND e.fecha_hora <= $1 `;
-        secParams.push(`${effectiveEnd} 23:59:59`);
+        secDateJoinCond = ` AND ${deliveryDateExprE} <= $1 `;
+        secParams.push(effectiveEnd);
       }
+      secSql += secDateJoinCond;
 
       secSql += `
         LEFT JOIN sectores s ON (s.nombre = b.sector_aahh OR s.nombre = b.sector)
@@ -243,21 +253,24 @@ export const getStats = async (req: Request, res: Response) => {
         };
       });
 
-      // Vista Semanal Específica (Últimos 7 días / Ciclo semanal)
+      // Vista Semanal Específica (si hay filtro de fechas manual, respeta estrictamente el rango seleccionado)
+      const secSemCond = isManualDateFilter
+        ? secDateJoinCond.replace(/^\s*AND\s+/i, '')
+        : `e.fecha_hora >= NOW() - INTERVAL '7 days'${secDateJoinCond}`;
       const secSemRes = await query(`
         SELECT 
           COALESCE(s.nombre, b.sector_aahh, b.sector, 'Sol de Indañe') as sector_nombre,
-          COALESCE(SUM(CASE WHEN e.fecha_hora >= NOW() - INTERVAL '7 days' THEN e.litros_entregados ELSE 0 END), 0) as litros_semana,
-          COUNT(DISTINCT CASE WHEN e.fecha_hora >= NOW() - INTERVAL '7 days' THEN e.id END) as entregas_semana,
+          COALESCE(SUM(CASE WHEN ${secSemCond} THEN e.litros_entregados ELSE 0 END), 0) as litros_semana,
+          COUNT(DISTINCT CASE WHEN ${secSemCond} THEN e.id END) as entregas_semana,
           COUNT(DISTINCT b.id) as total_beneficiarios,
           COALESCE(SUM(b.num_miembros * ${config.dotacion_semanal_por_habitante}), 25000) as meta_semana_litros
         FROM beneficiarios b
         LEFT JOIN entregas_agua e ON e.beneficiario_id = b.id
         LEFT JOIN sectores s ON (s.nombre = b.sector_aahh OR s.nombre = b.sector)
         GROUP BY COALESCE(s.nombre, b.sector_aahh, b.sector, 'Sol de Indañe')
-        ORDER BY total_beneficiarios DESC, litros_semana DESC
+        ORDER BY litros_semana DESC, total_beneficiarios DESC
         LIMIT 8
-      `);
+      `, secParams);
       sectoresSemanal = secSemRes.rows.map(r => {
         const litros = parseFloat(r.litros_semana) || 0;
         const meta = parseFloat(r.meta_semana_litros) || 25000;
@@ -272,21 +285,24 @@ export const getStats = async (req: Request, res: Response) => {
         };
       });
 
-      // Vista Mensual Específica (Últimos 30 días / Ciclo mensual)
+      // Vista Mensual Específica (si hay filtro de fechas manual, respeta estrictamente el rango seleccionado)
+      const secMesCond = isManualDateFilter
+        ? secDateJoinCond.replace(/^\s*AND\s+/i, '')
+        : `e.fecha_hora >= NOW() - INTERVAL '30 days'${secDateJoinCond}`;
       const secMesRes = await query(`
         SELECT 
           COALESCE(s.nombre, b.sector_aahh, b.sector, 'Sol de Indañe') as sector_nombre,
-          COALESCE(SUM(CASE WHEN e.fecha_hora >= NOW() - INTERVAL '30 days' THEN e.litros_entregados ELSE 0 END), 0) as litros_mes,
-          COUNT(DISTINCT CASE WHEN e.fecha_hora >= NOW() - INTERVAL '30 days' THEN e.id END) as entregas_mes,
+          COALESCE(SUM(CASE WHEN ${secMesCond} THEN e.litros_entregados ELSE 0 END), 0) as litros_mes,
+          COUNT(DISTINCT CASE WHEN ${secMesCond} THEN e.id END) as entregas_mes,
           COUNT(DISTINCT b.id) as total_beneficiarios,
           COALESCE(SUM(b.num_miembros * ${config.dotacion_semanal_por_habitante} * 4), 100000) as meta_mes_litros
         FROM beneficiarios b
         LEFT JOIN entregas_agua e ON e.beneficiario_id = b.id
         LEFT JOIN sectores s ON (s.nombre = b.sector_aahh OR s.nombre = b.sector)
         GROUP BY COALESCE(s.nombre, b.sector_aahh, b.sector, 'Sol de Indañe')
-        ORDER BY total_beneficiarios DESC, litros_mes DESC
+        ORDER BY litros_mes DESC, total_beneficiarios DESC
         LIMIT 8
-      `);
+      `, secParams);
       sectoresMensual = secMesRes.rows.map(r => {
         const litros = parseFloat(r.litros_mes) || 0;
         const meta = parseFloat(r.meta_mes_litros) || 100000;
@@ -304,19 +320,19 @@ export const getStats = async (req: Request, res: Response) => {
       console.warn('Sectores stats query error:', e);
     }
 
-    // 8. Tendencia Temporal de Entregas (últimos 31 días activos hasta la fecha más reciente)
+    // 8. Tendencia Temporal de Entregas (últimos 31 días activos dentro del filtro)
     let tendenciaData: any[] = [];
     try {
       const tenRes = await query(`
         SELECT fecha_raw, fecha_label, litros, entregas FROM (
           SELECT 
-            TO_CHAR(fecha_hora, 'YYYY-MM-DD') as fecha_raw,
-            TO_CHAR(fecha_hora, 'DD Mon') as fecha_label,
+            ${deliveryDateExpr} as fecha_raw,
+            TO_CHAR((${deliveryDateExpr})::date, 'DD Mon') as fecha_label,
             COALESCE(SUM(litros_entregados), 0) as litros,
             COUNT(*) as entregas
           FROM entregas_agua
           ${entregasWhere}
-          GROUP BY TO_CHAR(fecha_hora, 'YYYY-MM-DD'), TO_CHAR(fecha_hora, 'DD Mon')
+          GROUP BY 1, 2
           ORDER BY fecha_raw DESC
           LIMIT 31
         ) recent_days
@@ -377,7 +393,7 @@ export const getStats = async (req: Request, res: Response) => {
         LEFT JOIN programaciones p ON e.programacion_id = p.id
         LEFT JOIN cisternas c ON e.cisterna_id = c.id
         LEFT JOIN cisternas pc ON p.cisterna_id = pc.id
-        ${entregasWhere.replace(/fecha_hora/g, 'e.fecha_hora')}
+        ${entregasWhereE}
         ORDER BY e.fecha_hora DESC
         LIMIT 10
       `, paramsEntregas);
@@ -521,7 +537,68 @@ export const getStats = async (req: Request, res: Response) => {
     const montoPorFamiliaSoles = familiasAtendidas > 0 ? Number((montoTotalSoles / familiasAtendidas).toFixed(2)) : 0;
 
     // Presupuesto oficial dinámico del Año Fiscal seleccionado
-    const ejecucionPresupuesto = await getEjecucionPresupuestal(anioFiscal);
+    const ejecucionPresupuestoRaw = await getEjecucionPresupuestal(anioFiscal);
+
+    // Meses que efectivamente tuvieron entregas de agua (> 0 litros) dentro del filtro actual
+    const mesesConEntregasSet = new Set<number>();
+    try {
+      const mesesAguaRes = await query(`
+        SELECT
+          CAST(SUBSTRING(${deliveryDateExpr} FROM 6 FOR 2) AS INT) as mes_num,
+          COALESCE(SUM(litros_entregados), 0) as total_litros
+        FROM entregas_agua
+        ${entregasWhere}
+        GROUP BY 1
+        HAVING COALESCE(SUM(litros_entregados), 0) > 0
+      `, paramsEntregas);
+      for (const row of mesesAguaRes.rows) {
+        const mNum = parseInt(row.mes_num, 10);
+        if (!isNaN(mNum) && mNum >= 1 && mNum <= 12) {
+          mesesConEntregasSet.add(mNum);
+        }
+      }
+    } catch (e) {
+      console.warn('Meses con entregas query warning:', e);
+    }
+
+    // Rango de meses permitido por filtro de fechas manual (si está activo)
+    const startMonthNum = isManualDateFilter && effectiveStart ? parseInt(effectiveStart.slice(5, 7), 10) : 1;
+    const endMonthNum = isManualDateFilter && effectiveEnd ? parseInt(effectiveEnd.slice(5, 7), 10) : 12;
+
+    // Mostrar únicamente los meses donde se entregó agua (y dentro del rango de fechas filtrado)
+    const mesesFiltrados = ejecucionPresupuestoRaw.meses.filter((m) => {
+      if (!mesesConEntregasSet.has(m.mes_numero)) return false;
+      if (isManualDateFilter) {
+        if (m.mes_numero < startMonthNum || m.mes_numero > endMonthNum) return false;
+      }
+      return true;
+    });
+
+    // Si hay filtro de fechas manual, recalcular los totales presupuestales estrictamente al rango filtrado
+    let ejecucionPresupuesto = {
+      ...ejecucionPresupuestoRaw,
+      meses: mesesFiltrados,
+    };
+
+    if (isManualDateFilter) {
+      const sumProg = Number(mesesFiltrados.reduce((acc, m) => acc + (Number(m.programado) || 0), 0).toFixed(2));
+      const sumComp = Number(mesesFiltrados.reduce((acc, m) => acc + (Number(m.comprometido) || 0), 0).toFixed(2));
+      const sumGir = Number(mesesFiltrados.reduce((acc, m) => acc + (Number(m.girado) || 0), 0).toFixed(2));
+      const sumDev = sumGir;
+      const saldoRango = Number(Math.max(0, sumProg - sumGir).toFixed(2));
+      ejecucionPresupuesto = {
+        ...ejecucionPresupuestoRaw,
+        total_programado: sumProg,
+        total_comprometido: sumComp,
+        total_devengado: sumDev,
+        total_girado: sumGir,
+        saldo_por_ejecutar: saldoRango,
+        pct_comprometido: sumProg > 0 ? Number(((sumComp / sumProg) * 100).toFixed(1)) : 0,
+        pct_devengado: sumProg > 0 ? Number(((sumDev / sumProg) * 100).toFixed(1)) : 0,
+        pct_girado: sumProg > 0 ? Number(((sumGir / sumProg) * 100).toFixed(1)) : 0,
+        meses: mesesFiltrados,
+      };
+    }
 
     res.json({
       timestamp: new Date().toISOString(),

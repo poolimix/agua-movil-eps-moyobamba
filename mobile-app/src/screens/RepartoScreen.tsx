@@ -36,27 +36,58 @@ const DIAS_ENTREGA_SEMANAL = 7; // Ciclo de entrega periódica semanal (7 días)
 const DOTACION_SEMANAL_POR_HABITANTE = DOTACION_POR_HABITANTE * DIAS_ENTREGA_SEMANAL; // 350 Litros semanales por habitante
 const PROGRAMACION_ACTUAL_ID = 1;
 
-// Generador de los 7 días del ciclo de reparto semanal EPS Moyobamba
-export const getDiasCicloSemanal = () => {
+const formatLocalIsoDate = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export const crearDiaDesdeFechaIso = (fechaIso: string) => {
+  const clean = String(fechaIso || '').slice(0, 10);
+  const parts = clean.split('-');
+  if (parts.length !== 3) return null;
+  const y = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  const dayN = parseInt(parts[2], 10);
+  if (isNaN(y) || isNaN(m) || isNaN(dayN) || m < 1 || m > 12 || dayN < 1 || dayN > 31) return null;
+  const d = new Date(y, m - 1, dayN, 12, 0, 0);
+  if (isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== m - 1 || d.getDate() !== dayN) return null;
+
+  const hoy = new Date();
+  const esHoy = d.toDateString() === hoy.toDateString();
+  const nombres = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const cortos = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
+  const dow = d.getDay();
+  const idLun = dow === 0 ? 6 : dow - 1;
+  const mesCorto = d.toLocaleString('es-PE', { month: 'short' }).replace('.', '');
+
+  return {
+    id: idLun,
+    codigo: cortos[dow],
+    nombre: nombres[dow],
+    diaNum: dayN,
+    fechaIso: formatLocalIsoDate(d),
+    fechaCorta: `${dayN} ${mesCorto}`,
+    fechaDisplay: `${nombres[dow]} ${dayN}/${m < 10 ? '0' + m : m}/${y}`,
+    esHoy,
+  };
+};
+
+// Generador de los 7 días de cualquier semana (weekOffset = 0 actual, -1 anterior, etc.)
+export const getDiasCicloSemanal = (weekOffset: number = 0) => {
   const hoy = new Date();
   const dayOfWeek = hoy.getDay(); // 0 = Domingo, 1 = Lunes, ..., 6 = Sábado
   const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
 
-  const lunes = new Date(hoy);
-  lunes.setDate(hoy.getDate() + diffToMonday);
-  lunes.setHours(0, 0, 0, 0);
+  const lunes = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + diffToMonday + weekOffset * 7, 12, 0, 0);
 
   const nombres = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const cortos = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
 
   return [0, 1, 2, 3, 4, 5, 6].map((i) => {
-    const d = new Date(lunes);
-    d.setDate(lunes.getDate() + i);
+    const d = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + i, 12, 0, 0);
     const esHoy = d.toDateString() === hoy.toDateString();
     const diaNum = d.getDate();
     const mesNum = d.getMonth() + 1;
     const mesCorto = d.toLocaleString('es-PE', { month: 'short' }).replace('.', '');
-    const fechaIso = d.toISOString().split('T')[0];
+    const fechaIso = formatLocalIsoDate(d);
     const fechaCorta = `${diaNum} ${mesCorto}`;
 
     return {
@@ -66,7 +97,7 @@ export const getDiasCicloSemanal = () => {
       diaNum,
       fechaIso,
       fechaCorta,
-      fechaDisplay: `${nombres[i]} ${diaNum}/${mesNum < 10 ? '0' + mesNum : mesNum}`,
+      fechaDisplay: `${nombres[i]} ${diaNum}/${mesNum < 10 ? '0' + mesNum : mesNum}/${d.getFullYear()}`,
       esHoy,
     };
   });
@@ -114,13 +145,57 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
   const [cuotaTotal, setCuotaTotal] = useState(350);
   const [entregadoPrevio, setEntregadoPrevio] = useState(0);
 
-  // Selector de Día de Reparto (7 días del ciclo semanal, por defecto día y fecha actual)
-  const [diasSemana, setDiasSemana] = useState(getDiasCicloSemanal);
+  // Selector de Día de Reparto (permite semana actual, semanas anteriores y cualquier fecha pasada)
+  const [weekOffset, setWeekOffset] = useState<number>(0);
+  const [fechaManualInput, setFechaManualInput] = useState<string>('');
+  const [diasSemana, setDiasSemana] = useState(() => getDiasCicloSemanal(0));
   const [diaSeleccionado, setDiaSeleccionado] = useState<any>(() => {
-    const list = getDiasCicloSemanal();
+    const list = getDiasCicloSemanal(0);
     return list.find((d) => d.esHoy) || list[0];
   });
   const [diaPickerModalVisible, setDiaPickerModalVisible] = useState(false);
+
+  const cambiarSemanaReparto = (nextOffset: number) => {
+    setWeekOffset(nextOffset);
+    const nuevaLista = getDiasCicloSemanal(nextOffset);
+    setDiasSemana(nuevaLista);
+    if (nextOffset === 0) {
+      setDiaSeleccionado(nuevaLista.find((d) => d.esHoy) || nuevaLista[0]);
+    }
+  };
+
+  const aplicarFechaManualReparto = () => {
+    const raw = fechaManualInput.trim();
+    if (!raw) return;
+    let iso = '';
+    const dmy = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    const ymd = raw.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+    if (dmy) {
+      iso = `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    } else if (ymd) {
+      iso = `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+    }
+    const diaObj = crearDiaDesdeFechaIso(iso);
+    if (!diaObj) {
+      Alert.alert('Fecha inválida', 'Ingrese la fecha en formato DD/MM/AAAA (ejemplo: 03/12/2026).');
+      return;
+    }
+    // Calcular offset semanal respecto al lunes actual para mostrar también su semana completa
+    const hoy = new Date();
+    const hoyDow = hoy.getDay();
+    const lunesHoy = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + (hoyDow === 0 ? -6 : 1 - hoyDow), 12, 0, 0);
+    const targetParts = diaObj.fechaIso.split('-').map((n) => parseInt(n, 10));
+    const targetDate = new Date(targetParts[0], targetParts[1] - 1, targetParts[2], 12, 0, 0);
+    const targetDow = targetDate.getDay();
+    const lunesTarget = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate() + (targetDow === 0 ? -6 : 1 - targetDow), 12, 0, 0);
+    const diffWeeks = Math.round((lunesTarget.getTime() - lunesHoy.getTime()) / (7 * 24 * 60 * 60 * 1000));
+
+    setWeekOffset(diffWeeks);
+    setDiasSemana(getDiasCicloSemanal(diffWeeks));
+    setDiaSeleccionado(diaObj);
+    setFechaManualInput('');
+    setDiaPickerModalVisible(false);
+  };
   const [saldoPendiente, setSaldoPendiente] = useState(350);
   const [tieneEntregaPrevia, setTieneEntregaPrevia] = useState(false);
   const [hasSignature, setHasSignature] = useState(false);
@@ -2064,7 +2139,9 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
           location?.coords.accuracy || null,
           location?.coords.altitude || null,
           location ? new Date(location.timestamp).toISOString() : null,
-          nowIso,
+          diaSeleccionado?.esHoy || !diaSeleccionado?.fechaIso
+            ? nowIso
+            : `${diaSeleccionado.fechaIso}T${new Date().toTimeString().slice(0, 8)}`,
           diaSeleccionado?.nombre || 'Hoy',
           diaSeleccionado?.fechaIso || nowIso.split('T')[0],
         ]
@@ -4008,10 +4085,10 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
           <View style={[styles.diaSelectorBox, { paddingVertical: 8, paddingHorizontal: 10, marginBottom: 10 }]}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.diasScrollRow}>
               {diasSemana.map((d: any) => {
-                const isSelected = diaSeleccionado?.id === d.id;
+                const isSelected = diaSeleccionado?.fechaIso === d.fechaIso;
                 return (
                   <TouchableOpacity
-                    key={`dia-pill-${d.id}`}
+                    key={`dia-pill-${d.fechaIso}`}
                     style={[
                       styles.diaPillBtn,
                       isSelected && styles.diaPillBtnActive,
@@ -5371,8 +5448,8 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
                   <Ionicons name="calendar" size={20} color="#0284c7" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.modalCalidadTitle}>Elegir Día de Reparto</Text>
-                  <Text style={styles.modalCalidadSubtitle}>Ciclo de 7 días EPS Moyobamba</Text>
+                  <Text style={styles.modalCalidadTitle}>Elegir Fecha de Reparto</Text>
+                  <Text style={styles.modalCalidadSubtitle}>Semana actual, anteriores o cualquier fecha</Text>
                 </View>
               </View>
 
@@ -5385,14 +5462,68 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
               </TouchableOpacity>
             </View>
 
-            {/* LISTA DE LOS 7 DÍAS DE LA SEMANA */}
-            <ScrollView style={{ maxHeight: 360 }}>
+            {/* NAVEGACIÓN DE SEMANAS ANTERIORES / SIGUIENTES */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 10 }}>
+              <TouchableOpacity
+                onPress={() => cambiarSemanaReparto(weekOffset - 1)}
+                style={{ flex: 1, backgroundColor: '#f1f5f9', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingVertical: 8, alignItems: 'center' }}
+                activeOpacity={0.8}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>◀ Sem. Ant.</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => cambiarSemanaReparto(0)}
+                style={{ paddingHorizontal: 12, backgroundColor: weekOffset === 0 ? '#0284c7' : '#e0f2fe', borderRadius: 8, paddingVertical: 8, alignItems: 'center' }}
+                activeOpacity={0.8}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: weekOffset === 0 ? '#ffffff' : '#0369a1' }}>Hoy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => cambiarSemanaReparto(weekOffset + 1)}
+                style={{ flex: 1, backgroundColor: '#f1f5f9', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingVertical: 8, alignItems: 'center' }}
+                activeOpacity={0.8}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>Sem. Sig. ▶</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* INGRESO DIRECTO DE CUALQUIER FECHA ANTERIOR */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 }}>
+              <TextInput
+                value={fechaManualInput}
+                onChangeText={setFechaManualInput}
+                placeholder="Otra fecha: DD/MM/AAAA (ej. 03/12/2026)"
+                placeholderTextColor="#94a3b8"
+                keyboardType="numbers-and-punctuation"
+                style={{
+                  flex: 1,
+                  backgroundColor: '#f8fafc',
+                  borderWidth: 1,
+                  borderColor: '#cbd5e1',
+                  borderRadius: 8,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  fontSize: 12.5,
+                  color: '#0f172a',
+                }}
+              />
+              <TouchableOpacity
+                onPress={aplicarFechaManualReparto}
+                style={{ backgroundColor: '#0284c7', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 9 }}
+                activeOpacity={0.8}
+              >
+                <Text style={{ color: '#ffffff', fontSize: 12.5, fontWeight: '800' }}>Ir</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* LISTA DE LOS 7 DÍAS DE LA SEMANA SELECCIONADA */}
+            <ScrollView style={{ maxHeight: 300 }}>
               <View style={{ gap: 8 }}>
                 {diasSemana.map((d: any) => {
-                  const isSelected = diaSeleccionado?.id === d.id;
+                  const isSelected = diaSeleccionado?.fechaIso === d.fechaIso;
                   return (
                     <TouchableOpacity
-                      key={`modal-dia-opt-${d.id}`}
+                      key={`modal-dia-opt-${d.fechaIso}`}
                       style={[
                         styles.diaModalRowCard,
                         isSelected && styles.diaModalRowCardActive,
