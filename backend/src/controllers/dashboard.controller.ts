@@ -26,6 +26,7 @@ export const getStats = async (req: Request, res: Response) => {
     let entregasWhere = '';
     let entregasWhereE = '';
     let calidadWhere = '';
+    let calidadWhereCC = '';
     let valesWhere = '';
     const paramsEntregas: any[] = [];
     const paramsCalidad: any[] = [];
@@ -34,26 +35,29 @@ export const getStats = async (req: Request, res: Response) => {
     if (effectiveStart && effectiveEnd) {
       entregasWhere = `WHERE ${deliveryDateExpr} >= $1 AND ${deliveryDateExpr} <= $2`;
       entregasWhereE = `WHERE ${deliveryDateExprE} >= $1 AND ${deliveryDateExprE} <= $2`;
-      calidadWhere = 'WHERE fecha_hora >= $1 AND fecha_hora <= $2';
+      calidadWhere = `WHERE TO_CHAR(fecha_hora, 'YYYY-MM-DD') >= $1 AND TO_CHAR(fecha_hora, 'YYYY-MM-DD') <= $2`;
+      calidadWhereCC = `WHERE TO_CHAR(cc.fecha_hora, 'YYYY-MM-DD') >= $1 AND TO_CHAR(cc.fecha_hora, 'YYYY-MM-DD') <= $2`;
       valesWhere = 'WHERE created_at >= $1 AND created_at <= $2';
       paramsEntregas.push(effectiveStart, effectiveEnd);
-      paramsCalidad.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
+      paramsCalidad.push(effectiveStart, effectiveEnd);
       paramsVales.push(`${effectiveStart} 00:00:00`, `${effectiveEnd} 23:59:59`);
     } else if (effectiveStart) {
       entregasWhere = `WHERE ${deliveryDateExpr} >= $1`;
       entregasWhereE = `WHERE ${deliveryDateExprE} >= $1`;
-      calidadWhere = 'WHERE fecha_hora >= $1';
+      calidadWhere = `WHERE TO_CHAR(fecha_hora, 'YYYY-MM-DD') >= $1`;
+      calidadWhereCC = `WHERE TO_CHAR(cc.fecha_hora, 'YYYY-MM-DD') >= $1`;
       valesWhere = 'WHERE created_at >= $1';
       paramsEntregas.push(effectiveStart);
-      paramsCalidad.push(`${effectiveStart} 00:00:00`);
+      paramsCalidad.push(effectiveStart);
       paramsVales.push(`${effectiveStart} 00:00:00`);
     } else if (effectiveEnd) {
       entregasWhere = `WHERE ${deliveryDateExpr} <= $1`;
       entregasWhereE = `WHERE ${deliveryDateExprE} <= $1`;
-      calidadWhere = 'WHERE fecha_hora <= $1';
+      calidadWhere = `WHERE TO_CHAR(fecha_hora, 'YYYY-MM-DD') <= $1`;
+      calidadWhereCC = `WHERE TO_CHAR(cc.fecha_hora, 'YYYY-MM-DD') <= $1`;
       valesWhere = 'WHERE created_at <= $1';
       paramsEntregas.push(effectiveEnd);
-      paramsCalidad.push(`${effectiveEnd} 23:59:59`);
+      paramsCalidad.push(effectiveEnd);
       paramsVales.push(`${effectiveEnd} 23:59:59`);
     }
 
@@ -117,15 +121,19 @@ export const getStats = async (req: Request, res: Response) => {
       console.warn('Vales table query skipped or empty:', e);
     }
 
-    // 5. Estadísticas de Control de Calidad del Agua con filtro
+    // 5. Estadísticas de Control de Calidad del Agua con filtro estricto de fechas
     let calidadStats = {
       total_controles: 0,
       conformes: 0,
       no_conformes: 0,
-      promedio_cloro_ppm: 1.2,
-      promedio_turbiedad_ntu: 1.5,
-      cumplimiento_pct: 100,
-      ultima_medicion: null
+      promedio_cloro_ppm: 0,
+      promedio_cloro_recarga_ppm: 0,
+      promedio_turbiedad_ntu: 0,
+      promedio_turbiedad_recarga_ntu: 0,
+      cumplimiento_pct: 0,
+      ultima_medicion: null as any,
+      fecha_min: null as string | null,
+      fecha_max: null as string | null,
     };
     try {
       const calRes = await query(`
@@ -134,8 +142,12 @@ export const getStats = async (req: Request, res: Response) => {
           COUNT(CASE WHEN conforme_sanitario = true THEN 1 END) as conformes,
           COUNT(CASE WHEN conforme_sanitario = false THEN 1 END) as no_conformes,
           ROUND(AVG(cloro_residual_ppm)::numeric, 2) as promedio_cloro_ppm,
+          ROUND(AVG(cloro_recarga_ppm)::numeric, 2) as promedio_cloro_recarga_ppm,
           ROUND(AVG(turbiedad_ntu)::numeric, 2) as promedio_turbiedad_ntu,
-          MAX(fecha_hora) as ultima_medicion
+          ROUND(AVG(turbiedad_recarga_ntu)::numeric, 2) as promedio_turbiedad_recarga_ntu,
+          MAX(fecha_hora) as ultima_medicion,
+          MIN(TO_CHAR(fecha_hora, 'YYYY-MM-DD')) as fecha_min,
+          MAX(TO_CHAR(fecha_hora, 'YYYY-MM-DD')) as fecha_max
         FROM control_calidad
         ${calidadWhere}
       `, paramsCalidad);
@@ -146,10 +158,14 @@ export const getStats = async (req: Request, res: Response) => {
           total_controles: tot,
           conformes: conf,
           no_conformes: parseInt(calRes.rows[0].no_conformes, 10),
-          promedio_cloro_ppm: parseFloat(calRes.rows[0].promedio_cloro_ppm) || 1.2,
-          promedio_turbiedad_ntu: parseFloat(calRes.rows[0].promedio_turbiedad_ntu) || 1.5,
-          cumplimiento_pct: tot > 0 ? Math.round((conf / tot) * 100) : 100,
-          ultima_medicion: calRes.rows[0].ultima_medicion
+          promedio_cloro_ppm: parseFloat(calRes.rows[0].promedio_cloro_ppm) || 0,
+          promedio_cloro_recarga_ppm: parseFloat(calRes.rows[0].promedio_cloro_recarga_ppm) || 0,
+          promedio_turbiedad_ntu: parseFloat(calRes.rows[0].promedio_turbiedad_ntu) || 0,
+          promedio_turbiedad_recarga_ntu: parseFloat(calRes.rows[0].promedio_turbiedad_recarga_ntu) || 0,
+          cumplimiento_pct: tot > 0 ? Math.round((conf / tot) * 100) : 0,
+          ultima_medicion: calRes.rows[0].ultima_medicion,
+          fecha_min: calRes.rows[0].fecha_min || null,
+          fecha_max: calRes.rows[0].fecha_max || null,
         };
       }
     } catch (e) {
@@ -348,24 +364,64 @@ export const getStats = async (req: Request, res: Response) => {
       console.warn('Tendencia query error:', e);
     }
 
-    // 9. Histórico Reciente de Calidad con filtro
+    // 9. Serie Diaria y Histórico de Calidad (Cloro Residual + Turbiedad) con filtro estricto de fechas
+    let calidadDiaria: any[] = [];
     let calidadHistorico: any[] = [];
     try {
+      const dailyLimit = isManualDateFilter ? 120 : 31;
+      const calDailyRes = await query(`
+        SELECT fecha_raw, fecha, cloro_residual_ppm, cloro_recarga_ppm, turbiedad_ntu, turbiedad_recarga_ntu, muestras, conformes
+        FROM (
+          SELECT
+            TO_CHAR(cc.fecha_hora, 'YYYY-MM-DD') as fecha_raw,
+            TO_CHAR(cc.fecha_hora, 'DD/MM') as fecha,
+            ROUND(AVG(cc.cloro_residual_ppm)::numeric, 2) as cloro_residual_ppm,
+            ROUND(AVG(cc.cloro_recarga_ppm)::numeric, 2) as cloro_recarga_ppm,
+            ROUND(AVG(cc.turbiedad_ntu)::numeric, 2) as turbiedad_ntu,
+            ROUND(AVG(cc.turbiedad_recarga_ntu)::numeric, 2) as turbiedad_recarga_ntu,
+            COUNT(*) as muestras,
+            COUNT(CASE WHEN cc.conforme_sanitario = true THEN 1 END) as conformes
+          FROM control_calidad cc
+          ${calidadWhereCC}
+          GROUP BY 1, 2
+          ORDER BY fecha_raw DESC
+          LIMIT ${dailyLimit}
+        ) recent_cal
+        ORDER BY fecha_raw ASC
+      `, paramsCalidad);
+      calidadDiaria = calDailyRes.rows.map((r: any) => ({
+        fecha_raw: r.fecha_raw,
+        fecha: r.fecha,
+        cloro_residual_ppm: parseFloat(r.cloro_residual_ppm) || 0,
+        cloro_recarga_ppm: r.cloro_recarga_ppm !== null ? parseFloat(r.cloro_recarga_ppm) : null,
+        turbiedad_ntu: parseFloat(r.turbiedad_ntu) || 0,
+        turbiedad_recarga_ntu: r.turbiedad_recarga_ntu !== null ? parseFloat(r.turbiedad_recarga_ntu) : null,
+        muestras: parseInt(r.muestras, 10) || 0,
+        conformes: parseInt(r.conformes, 10) || 0,
+        conforme_sanitario: (parseInt(r.conformes, 10) || 0) === (parseInt(r.muestras, 10) || 0),
+        cisterna_placa: `${parseInt(r.muestras, 10) || 0} sectores`,
+      }));
+
       const calHistRes = await query(`
         SELECT 
           cc.id,
-          TO_CHAR(cc.fecha_hora, 'DD/MM HH24:MI') as fecha,
+          TO_CHAR(cc.fecha_hora, 'DD/MM/YYYY') as fecha,
+          TO_CHAR(cc.fecha_hora, 'YYYY-MM-DD') as fecha_raw,
           cc.cloro_residual_ppm,
+          cc.cloro_recarga_ppm,
           cc.turbiedad_ntu,
+          cc.turbiedad_recarga_ntu,
           cc.conforme_sanitario,
           cc.aspecto_organoleptico,
+          COALESCE(NULLIF(cc.sector, ''), cc.punto_muestreo, 'General') as sector,
+          COALESCE(cc.surtidor, 'SAN MATEO') as surtidor,
           COALESCE(c.placa, 'Cisterna 01') as cisterna_placa,
           COALESCE(cc.conductor_nombre, 'Conductor') as conductor
         FROM control_calidad cc
         LEFT JOIN cisternas c ON cc.cisterna_id = c.id
-        ${calidadWhere}
-        ORDER BY cc.fecha_hora DESC
-        LIMIT 8
+        ${calidadWhereCC}
+        ORDER BY cc.fecha_hora DESC, cc.id DESC
+        LIMIT 120
       `, paramsCalidad);
       calidadHistorico = calHistRes.rows;
     } catch (e) {
@@ -699,6 +755,7 @@ export const getStats = async (req: Request, res: Response) => {
       },
       programaciones_avance: programacionesAvance,
       tendencia: tendenciaData,
+      calidad_diaria: calidadDiaria,
       calidadHistorico: calidadHistorico,
       ultimasEntregas: ultimasEntregas,
       totalBeneficiarios: parseInt(beneficiariosRes.rows[0].total, 10) || 0,

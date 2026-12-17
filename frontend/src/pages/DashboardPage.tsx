@@ -621,16 +621,22 @@ export default function DashboardPage() {
           <div className="chart-panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">🧪 Cloro Residual</h2>
-                <p className="panel-subtitle">Control sanitario (0.5 - 2.0 ppm)</p>
+                <h2 className="panel-title">🧪 Cloro Residual y Turbiedad</h2>
+                <p className="panel-subtitle">
+                  Control sanitario (Cloro ≥ 0.5 mg/L • Turb. ≤ 5.0 UNT)
+                  {calidad.fecha_max && (
+                    <> • Al <strong>{formatDisplayDate(calidad.fecha_max)}</strong></>
+                  )}
+                </p>
               </div>
               <div className="sanitary-norm-tag">
-                <span>0.5 - 2.0 ppm</span>
+                <span>{calidad.total_controles || 0} muestras</span>
               </div>
             </div>
 
             <SanitaryControlRunChart
               historico={calidadHistorico}
+              serieDiaria={data?.calidad_diaria || []}
               promedioCloro={calidad.promedio_cloro_ppm}
               promedioTurbiedad={calidad.promedio_turbiedad_ntu}
               pctCumplimiento={calidad.cumplimiento_pct}

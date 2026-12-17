@@ -613,7 +613,17 @@ export const importarCalidadExcel = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'El archivo Excel no contiene hojas válidas.' });
     }
 
-    const rows: Record<string, any>[] = xlsx.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+    const ws = wb.Sheets[sheetName];
+    const aoa: any[][] = xlsx.utils.sheet_to_json(ws, { header: 1, defval: '' }) as any[][];
+    let headerRowIdx = 0;
+    for (let r = 0; r < Math.min(aoa.length, 12); r++) {
+      const cells = (aoa[r] || []).map((c) => String(c || '').toUpperCase().trim());
+      if (cells.some((c) => c === 'FECHA' || c === 'DATE') && cells.some((c) => c.includes('SECTOR') || c.includes('ZONA'))) {
+        headerRowIdx = r;
+        break;
+      }
+    }
+    const rows: Record<string, any>[] = xlsx.utils.sheet_to_json(ws, { defval: '', range: headerRowIdx });
     if (!rows || rows.length === 0) {
       return res.status(400).json({ message: 'La hoja de Excel está vacía.' });
     }
@@ -689,8 +699,8 @@ export const importarCalidadExcel = async (req: Request, res: Response) => {
 
       const cloroRec = parseNumOpt(getField(row, ['CLORORECARGAMGL', 'CLORORECARGA', 'RECARGACLORO']));
       const cloroDesc = parseNumOpt(getField(row, ['CLORODESCARGAMGL', 'CLORODESCARGA', 'CLORORESIDUALPPM', 'DESCARGACLORO', 'CLORO']));
-      const turbRec = parseNumOpt(getField(row, ['TURBIDEZRECARGAUNT', 'TURBIEDADRECARGAUNT', 'TURBIDEZRECARGA', 'PUNTODERECARGA']));
-      const turbEnt = parseNumOpt(getField(row, ['TURBIDEZENTREGAUNT', 'TURBIEDADENTREGAUNT', 'TURBIDEZENTREGA', 'TURBIEDADNTU', 'PUNTODEENTREGA', 'TURBIDEZ', 'TURBIEDAD']));
+      const turbRec = parseNumOpt(getField(row, ['TURBIDEZRECARGAUNT', 'TURBIEDADRECARGAUNT', 'TURBRECARGAUNT', 'TURBIDEZRECARGA', 'PUNTODERECARGA']));
+      const turbEnt = parseNumOpt(getField(row, ['TURBIDEZENTREGAUNT', 'TURBIEDADENTREGAUNT', 'TURBENTREGAUNT', 'TURBIDEZENTREGA', 'TURBIEDADNTU', 'PUNTODEENTREGA', 'TURBIDEZ', 'TURBIEDAD']));
 
       if (cloroRec === null && cloroDesc === null && turbRec === null && turbEnt === null) {
         skippedCount++;
