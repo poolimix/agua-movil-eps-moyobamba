@@ -1,10 +1,16 @@
 import { Request, Response } from 'express';
-import { query } from '../db';
+import { query, withTransaction } from '../db';
 import PDFDocument from 'pdfkit';
 import * as xlsx from 'xlsx';
 import fs from 'fs';
 import path from 'path';
 import { stampWatermarkOnImage, convertToWebp } from '../utils/watermark';
+import {
+  parsearFormatoBeneficiariosExcel,
+  normalizarSectorFormato,
+  normalizarNombreClave,
+  normalizarDniClave,
+} from '../services/formatoBeneficiariosParser.service';
 
 export const getAllEntregas = async (req: Request, res: Response) => {
   try {
@@ -1984,6 +1990,521 @@ export const redistribuirHorariosRegularizacion = async (_req: Request, res: Res
   } catch (error: any) {
     console.error('Error redistribuyendo horarios de regularización:', error);
     res.status(500).json({ message: 'Error al redistribuir horarios.', error: error.message });
+  }
+};
+
+/**
+ * Preview de importación histórica a nivel de BENEFICIARIO (Formatos ANEXO 2 y VOL. AGUA ENTREGADO quincenal).
+ * Divide los pares de días (01-02, 03-04, etc.) en entregas individuales por día
+ * y detecta qué beneficiarios del Excel aún no existen en PostgreSQL.
+ */
+export const previewRegularizacionFormatoBeneficiarios = async (req: Request, res: Response) => {
+  try {
+    const file = (req as any).file;
+    if (!file || !file.buffer) {
+      return res.status(400).json({
+        message: 'Debe adjuntar el archivo Excel de formato de entrega (Anexo 2 o Volumen diario quincenal).',
+      });
+    }
+
+    const anioOpt = req.body?.anio ? parseInt(String(req.body.anio), 10) : undefined;
+    const mesOpt = req.body?.mes ? parseInt(String(req.body.mes), 10) : undefined;
+    const diaUnicoOpt = req.body?.diaUnico ? parseInt(String(req.body.diaUnico), 10) : undefined;
+    const diaInicioOpt = req.body?.diaInicio ? parseInt(String(req.body.diaInicio), 10) : undefined;
+    const diaFinOpt = req.body?.diaFin ? parseInt(String(req.body.diaFin), 10) : undefined;
+
+    const parsed = parsearFormatoBeneficiariosExcel(file.buffer, file.originalname || '', {
+      anio: Number.isFinite(anioOpt) ? anioOpt : undefined,
+      mes: Number.isFinite(mesOpt) ? mesOpt : undefined,
+      diaUnico: Number.isFinite(diaUnicoOpt) ? diaUnicoOpt : undefined,
+      diaInicio: Number.isFinite(diaInicioOpt) ? diaInicioOpt : undefined,
+      diaFin: Number.isFinite(diaFinOpt) ? diaFinOpt : undefined,
+    });
+
+    if (parsed.entregas.length === 0) {
+      return res.status(400).json({
+        message: 'No se encontraron entregas con volumen mayor a 0 en el archivo Excel.',
+      });
+    }
+
+    // 1. Cargar padrón actual de beneficiarios para cruzar por DNI o Nombre + Sector
+    const bensRes = await query(`
+      SELECT id, dni, nombres_apellidos, COALESCE(sector_aahh, sector, '') as sector, num_miembros
+      FROM beneficiarios
+      ORDER BY id ASC
+    `);
+
+    const byDni = new Map<string, any>();
+    const byNameSector = new Map<string, any>();
+    const byNameCount = new Map<string, number>();
+    const byNameOnly = new Map<string, any>();
+
+    for (const b of bensRes.rows) {
+      const d = normalizarDniClave(b.dni);
+      if (d) {
+        byDni.set(d, b);
+        if (d.length === 7) byDni.set(`0${d}`, b);
+      }
+      const nKey = normalizarNombreClave(b.nombres_apellidos);
+      const sKey = normalizarSectorFormato(b.sector);
+      if (nKey) {
+        if (sKey) byNameSector.set(`${nKey}|${sKey}`, b);
+        byNameCount.set(nKey, (byNameCount.get(nKey) || 0) + 1);
+        byNameOnly.set(nKey, b);
+      }
+    }
+
+    const findBeneficiario = (dni: string, nombre: string, sector: string) => {
+      const d = normalizarDniClave(dni);
+      if (d) {
+        if (byDni.has(d)) return byDni.get(d);
+        if (d.length === 7 && byDni.has(`0${d}`)) return byDni.get(`0${d}`);
+        if (d.length === 8 && d.startsWith('0') && byDni.has(d.slice(1))) return byDni.get(d.slice(1));
+      }
+      const nKey = normalizarNombreClave(nombre);
+      const sKey = normalizarSectorFormato(sector);
+      if (nKey && sKey && byNameSector.has(`${nKey}|${sKey}`)) {
+        return byNameSector.get(`${nKey}|${sKey}`);
+      }
+      if (nKey && byNameCount.get(nKey) === 1 && byNameOnly.has(nKey)) {
+        return byNameOnly.get(nKey);
+      }
+      return null;
+    };
+
+    // 2. Consultar entregas existentes por fecha separando reales vs IMP-HIST-*
+    const existingRes = await query(`
+      SELECT
+        COALESCE(
+          NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''),
+          TO_CHAR(fecha_hora, 'YYYY-MM-DD')
+        ) as fecha_iso,
+        COALESCE(SUM(CASE WHEN lote_deposito_id IS NULL OR lote_deposito_id NOT LIKE 'IMP-HIST-%' THEN litros_entregados ELSE 0 END), 0) as real_litros,
+        COALESCE(SUM(CASE WHEN lote_deposito_id LIKE 'IMP-HIST-%' THEN litros_entregados ELSE 0 END), 0) as imp_litros,
+        COUNT(*) as total_registros
+      FROM entregas_agua
+      GROUP BY 1
+    `);
+
+    const prodByDate = new Map<string, { realM3: number; impM3: number; totalM3: number; count: number }>();
+    let totalSistemaActualM3 = 0;
+    for (const r of existingRes.rows) {
+      const f = String(r.fecha_iso || '').slice(0, 10);
+      if (!f) continue;
+      const realM3 = Number(((parseFloat(r.real_litros) || 0) / 1000).toFixed(2));
+      const impM3 = Number(((parseFloat(r.imp_litros) || 0) / 1000).toFixed(2));
+      const totalM3 = Number((realM3 + impM3).toFixed(2));
+      totalSistemaActualM3 += totalM3;
+      prodByDate.set(f, {
+        realM3,
+        impM3,
+        totalM3,
+        count: parseInt(r.total_registros, 10) || 0,
+      });
+    }
+
+    // 3. Agrupar por fecha y recolectar beneficiarios faltantes
+    const faltantesMap = new Map<
+      string,
+      {
+        key: string;
+        nombre: string;
+        dni: string;
+        sector: string;
+        habitantes: number;
+        mz: string;
+        lt: string;
+        direccion: string;
+        totalEntregas: number;
+        totalLitros: number;
+      }
+    >();
+    const encontradosSet = new Set<number>();
+
+    const diasMap = new Map<
+      string,
+      {
+        fecha: string;
+        totalExcelLitros: number;
+        sectoresLitros: Map<string, number>;
+        entregas: Array<{
+          beneficiarioId: number | null;
+          nombre: string;
+          dni: string;
+          sector: string;
+          habitantes: number;
+          mz: string;
+          lt: string;
+          direccion: string;
+          litros: number;
+          esNuevo: boolean;
+        }>;
+        seenKeys: Set<string>;
+      }
+    >();
+
+    let totalArchivoLitros = 0;
+
+    for (const item of parsed.entregas) {
+      const matched = findBeneficiario(item.dni, item.nombre, item.sector);
+      const benId: number | null = matched ? matched.id : null;
+      const esNuevo = benId === null;
+
+      if (matched) {
+        encontradosSet.add(matched.id);
+      } else {
+        const missKey = `${item.dni || 'NODNI'}|${normalizarNombreClave(item.nombre)}|${item.sector}`;
+        if (!faltantesMap.has(missKey)) {
+          faltantesMap.set(missKey, {
+            key: missKey,
+            nombre: item.nombre,
+            dni: item.dni,
+            sector: item.sector,
+            habitantes: item.habitantes,
+            mz: item.mz,
+            lt: item.lt,
+            direccion: item.direccion,
+            totalEntregas: 0,
+            totalLitros: 0,
+          });
+        }
+        const fm = faltantesMap.get(missKey)!;
+        fm.totalEntregas += 1;
+        fm.totalLitros = Number((fm.totalLitros + item.litros).toFixed(2));
+        if (item.habitantes > fm.habitantes) fm.habitantes = item.habitantes;
+      }
+
+      if (!diasMap.has(item.fecha)) {
+        diasMap.set(item.fecha, {
+          fecha: item.fecha,
+          totalExcelLitros: 0,
+          sectoresLitros: new Map(),
+          entregas: [],
+          seenKeys: new Set(),
+        });
+      }
+      const dEntry = diasMap.get(item.fecha)!;
+      const dedupKey = benId
+        ? `ID:${benId}`
+        : `NEW:${item.dni || 'NODNI'}|${normalizarNombreClave(item.nombre)}|${item.sector}`;
+
+      if (dEntry.seenKeys.has(dedupKey)) {
+        // Si el mismo beneficiario aparece repetido el mismo día, acumular litros
+        const existingItem = dEntry.entregas.find(
+          (e) =>
+            (benId && e.beneficiarioId === benId) ||
+            (!benId &&
+              e.beneficiarioId === null &&
+              `NEW:${e.dni || 'NODNI'}|${normalizarNombreClave(e.nombre)}|${e.sector}` === dedupKey)
+        );
+        if (existingItem) {
+          existingItem.litros = Number((existingItem.litros + item.litros).toFixed(2));
+        }
+      } else {
+        dEntry.seenKeys.add(dedupKey);
+        dEntry.entregas.push({
+          beneficiarioId: benId,
+          nombre: matched ? matched.nombres_apellidos : item.nombre,
+          dni: matched ? normalizarDniClave(matched.dni) || item.dni : item.dni,
+          sector: item.sector,
+          habitantes: item.habitantes,
+          mz: item.mz,
+          lt: item.lt,
+          direccion: item.direccion,
+          litros: item.litros,
+          esNuevo,
+        });
+      }
+
+      dEntry.totalExcelLitros += item.litros;
+      dEntry.sectoresLitros.set(item.sector, (dEntry.sectoresLitros.get(item.sector) || 0) + item.litros);
+      totalArchivoLitros += item.litros;
+    }
+
+    const dias = Array.from(diasMap.values())
+      .sort((a, b) => a.fecha.localeCompare(b.fecha))
+      .map((d) => {
+        const prod = prodByDate.get(d.fecha);
+        const faltantesEnDia = d.entregas.filter((e) => e.esNuevo).length;
+        const sectoresResumen = Array.from(d.sectoresLitros.entries()).map(([sector, lts]) => ({
+          sector,
+          m3: Number((lts / 1000).toFixed(2)),
+        }));
+        return {
+          fecha: d.fecha,
+          totalExcelM3: Number((d.totalExcelLitros / 1000).toFixed(2)),
+          totalBeneficiarios: d.entregas.length,
+          faltantesEnDia,
+          sectoresResumen,
+          yaRegistradoRealM3: prod ? prod.realM3 : 0,
+          yaRegistradoImportadoM3: prod ? prod.impM3 : 0,
+          yaRegistradoM3: prod ? prod.totalM3 : 0,
+          yaTieneEntregasReales: Boolean(prod && prod.realM3 > 0.01),
+          entregas: d.entregas,
+        };
+      });
+
+    const beneficiariosFaltantes = Array.from(faltantesMap.values()).sort((a, b) =>
+      a.sector.localeCompare(b.sector) || a.nombre.localeCompare(b.nombre)
+    );
+
+    res.json({
+      success: true,
+      formatoDetectado: parsed.formatoDetectado,
+      anioDetectado: parsed.anioDetectado,
+      mesDetectado: parsed.mesDetectado,
+      diaUnicoDetectado: parsed.diaUnicoDetectado,
+      rangoDiasDetectado: parsed.rangoDiasDetectado,
+      sectoresDetectados: parsed.sectoresDetectados,
+      totalSistemaActualM3: Number(totalSistemaActualM3.toFixed(2)),
+      totalArchivoM3: Number((totalArchivoLitros / 1000).toFixed(2)),
+      totalRegistrosArchivo: dias.reduce((acc, d) => acc + d.totalBeneficiarios, 0),
+      beneficiariosEncontradosCount: encontradosSet.size,
+      beneficiariosFaltantes,
+      dias,
+    });
+  } catch (error: any) {
+    console.error('Error en previewRegularizacionFormatoBeneficiarios:', error);
+    res.status(400).json({
+      message: error.message || 'No se pudo leer el archivo Excel de beneficiarios.',
+    });
+  }
+};
+
+/**
+ * Aplica la regularización histórica a nivel de BENEFICIARIO por día.
+ * Crea automáticamente los beneficiarios faltantes (si crearFaltantes = true) y
+ * opcionalmente reemplaza los registros globales previos (IMP-HIST-*) de esos días
+ * sin tocar jamás entregas reales de campo/app.
+ */
+export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, res: Response) => {
+  try {
+    const {
+      diasSeleccionados = [],
+      crearFaltantes = true,
+      reemplazarHistorico = true,
+    } = req.body || {};
+
+    if (!Array.isArray(diasSeleccionados) || diasSeleccionados.length === 0) {
+      return res.status(400).json({ message: 'Debe seleccionar al menos un día para importar.' });
+    }
+
+    const result = await withTransaction(async (client) => {
+      const bensRes = await client.query(`
+        SELECT id, dni, nombres_apellidos, COALESCE(sector_aahh, sector, '') as sector
+        FROM beneficiarios
+        ORDER BY id ASC
+      `);
+
+      const byDni = new Map<string, number>();
+      const byNameSector = new Map<string, number>();
+      for (const b of bensRes.rows) {
+        const d = normalizarDniClave(b.dni);
+        if (d) {
+          byDni.set(d, b.id);
+          if (d.length === 7) byDni.set(`0${d}`, b.id);
+        }
+        const nKey = normalizarNombreClave(b.nombres_apellidos);
+        const sKey = normalizarSectorFormato(b.sector);
+        if (nKey && sKey) byNameSector.set(`${nKey}|${sKey}`, b.id);
+      }
+
+      const progRes = await client.query(
+        `SELECT id, cisterna_id, conductor_id FROM programaciones ORDER BY id DESC LIMIT 1`
+      );
+      const defaultProgId = progRes.rows[0]?.id || 1;
+      const defaultCisternaId = progRes.rows[0]?.cisterna_id || 1;
+      const defaultConductorId = progRes.rows[0]?.conductor_id || 1;
+
+      const fechasValidas: string[] = diasSeleccionados
+        .map((d: any) => String(d.fecha || '').slice(0, 10))
+        .filter((f: string) => /^\d{4}-\d{2}-\d{2}$/.test(f));
+
+      let replacedHistCount = 0;
+      if (reemplazarHistorico && fechasValidas.length > 0) {
+        const delRes = await client.query(
+          `DELETE FROM entregas_agua
+           WHERE lote_deposito_id LIKE 'IMP-HIST-%'
+             AND COALESCE(
+               NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''),
+               TO_CHAR(fecha_hora, 'YYYY-MM-DD')
+             ) = ANY($1::text[])
+           RETURNING id`,
+          [fechasValidas]
+        );
+        replacedHistCount = delRes.rows.length;
+      }
+
+      const batchLoteId = `IMP-HIST-BEN-${Date.now()}`;
+      let insertedCount = 0;
+      let skippedCount = 0;
+      let omittedMissingCount = 0;
+      let totalLitrosInsertados = 0;
+      const beneficiariosCreados: Array<{ id: number; nombre: string; dni: string; sector: string; habitantes: number }> = [];
+
+      for (const dia of diasSeleccionados) {
+        const fechaIso = String(dia.fecha || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) continue;
+        const entregasDia: any[] = Array.isArray(dia.entregas) ? dia.entregas : [];
+        if (entregasDia.length === 0) continue;
+
+        // Agrupar sectores únicos del día para asignar horarios escalonados 9:00 AM - 5:00 PM
+        const sectoresUnicos = Array.from(
+          new Set(entregasDia.map((e) => normalizarSectorFormato(e.sector)))
+        );
+        const sectorBaseMin = new Map<string, number>();
+        sectoresUnicos.forEach((sec, idx) => {
+          const hhmmss = generarHoraSectorRegularizado(fechaIso, sec, idx, sectoresUnicos.length);
+          const [hh, mm] = hhmmss.split(':').map((x) => parseInt(x, 10));
+          sectorBaseMin.set(sec, hh * 60 + mm);
+        });
+        const sectorCounter = new Map<string, number>();
+
+        for (const ent of entregasDia) {
+          const litros = Number(parseFloat(String(ent.litros || 0)).toFixed(2));
+          if (!Number.isFinite(litros) || litros <= 0) continue;
+
+          const secNorm = normalizarSectorFormato(ent.sector);
+          const nombreClean = String(ent.nombre || '').trim();
+          const dniClean = normalizarDniClave(ent.dni);
+          const nKey = normalizarNombreClave(nombreClean);
+
+          let benId: number | null = ent.beneficiarioId ? parseInt(String(ent.beneficiarioId), 10) : null;
+          if (!benId && dniClean) {
+            benId = byDni.get(dniClean) || (dniClean.length === 7 ? byDni.get(`0${dniClean}`) || null : null);
+          }
+          if (!benId && nKey && secNorm) {
+            benId = byNameSector.get(`${nKey}|${secNorm}`) || null;
+          }
+
+          if (!benId) {
+            if (!crearFaltantes) {
+              omittedMissingCount++;
+              continue;
+            }
+            const hab = Math.max(1, parseInt(String(ent.habitantes || 1), 10) || 1);
+            const dniToInsert =
+              dniClean || `SD${String(hashStringDeterministic(`${nKey}|${secNorm}`)).slice(0, 8)}`;
+            const parts = nombreClean.split(/\s+/).filter(Boolean);
+            const nombresVal = parts.slice(0, Math.max(1, Math.floor(parts.length / 2))).join(' ') || nombreClean;
+            const apellidosVal = parts.slice(Math.max(1, Math.floor(parts.length / 2))).join(' ');
+
+            const insBen = await client.query(
+              `INSERT INTO beneficiarios (
+                dni, nombres, apellidos, nombres_apellidos, distrito, sector_aahh, sector,
+                num_vivienda, num_miembros, mz, lt, calle_direccion, direccion, telefono, email
+              ) VALUES ($1, $2, $3, $4, 'Moyobamba', $5, $5, '', $6, $7, $8, $9, $9, '', NULL)
+              ON CONFLICT (dni) DO UPDATE SET
+                sector_aahh = COALESCE(NULLIF(beneficiarios.sector_aahh, ''), EXCLUDED.sector_aahh),
+                sector = COALESCE(NULLIF(beneficiarios.sector, ''), EXCLUDED.sector)
+              RETURNING id, dni, nombres_apellidos`,
+              [
+                dniToInsert,
+                nombresVal,
+                apellidosVal,
+                nombreClean,
+                secNorm,
+                hab,
+                String(ent.mz || '').trim(),
+                String(ent.lt || '').trim(),
+                String(ent.direccion || secNorm).trim(),
+              ]
+            );
+            benId = insBen.rows[0].id;
+            byDni.set(dniToInsert, benId!);
+            if (nKey && secNorm) byNameSector.set(`${nKey}|${secNorm}`, benId!);
+            beneficiariosCreados.push({
+              id: benId!,
+              nombre: nombreClean,
+              dni: dniClean || dniToInsert,
+              sector: secNorm,
+              habitantes: hab,
+            });
+          }
+
+          const localId = `imp-ben-${fechaIso}-${benId}`;
+          const ex = await client.query(`SELECT id FROM entregas_agua WHERE local_id = $1 LIMIT 1`, [localId]);
+          if (ex.rows.length > 0) {
+            skippedCount++;
+            continue;
+          }
+
+          // Desplazar unos segundos/minutos dentro del bloque horario del sector (estrictamente 09:00 - 16:59)
+          const idxInSec = sectorCounter.get(secNorm) || 0;
+          sectorCounter.set(secNorm, idxInSec + 1);
+          const baseMin = sectorBaseMin.get(secNorm) ?? 9 * 60 + 30;
+          const totalSecOffset = idxInSec * 35;
+          const rawTotalMin = baseMin + Math.floor(totalSecOffset / 60);
+          const clampedMin = Math.min(16 * 60 + 58, Math.max(9 * 60, rawTotalMin));
+          const hh = String(Math.floor(clampedMin / 60)).padStart(2, '0');
+          const mm = String(clampedMin % 60).padStart(2, '0');
+          const ss = String(totalSecOffset % 60).padStart(2, '0');
+          const horaEntrega = `${hh}:${mm}:${ss}`;
+
+          const obs = `Regularización por Beneficiario (${secNorm} • ${litros} L) [Lote ${batchLoteId}]`;
+
+          await client.query(
+            `INSERT INTO entregas_agua (
+              local_id, lote_deposito_id, beneficiario_id, programacion_id, cisterna_id, conductor_id,
+              cuota_programada, litros_entregados, saldo_pendiente, estado_entrega,
+              observaciones_entrega, fecha_captura, fecha_hora, fecha_asignada, dia_entrega, sincronizado
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,'COMPLETA',$9,$10::timestamp,$10::timestamp,$11,'Regularización',1)`,
+            [
+              localId,
+              batchLoteId,
+              benId,
+              defaultProgId,
+              defaultCisternaId,
+              defaultConductorId,
+              litros,
+              litros,
+              obs,
+              `${fechaIso} ${horaEntrega}`,
+              fechaIso,
+            ]
+          );
+          insertedCount++;
+          totalLitrosInsertados += litros;
+        }
+      }
+
+      return {
+        batchLoteId,
+        insertedCount,
+        skippedCount,
+        omittedMissingCount,
+        replacedHistCount,
+        totalM3Insertados: Number((totalLitrosInsertados / 1000).toFixed(2)),
+        beneficiariosCreados,
+      };
+    });
+
+    const creadosMsg =
+      result.beneficiariosCreados.length > 0
+        ? ` Se crearon ${result.beneficiariosCreados.length} beneficiario(s) nuevo(s) en el padrón.`
+        : '';
+    const replaceMsg =
+      result.replacedHistCount > 0
+        ? ` Se reemplazaron ${result.replacedHistCount} registros globales anteriores (IMP-HIST).`
+        : '';
+
+    res.status(201).json({
+      success: true,
+      loteId: result.batchLoteId,
+      insertedCount: result.insertedCount,
+      skippedCount: result.skippedCount,
+      omittedMissingCount: result.omittedMissingCount,
+      replacedHistCount: result.replacedHistCount,
+      totalM3Insertados: result.totalM3Insertados,
+      beneficiariosCreados: result.beneficiariosCreados,
+      message: `✅ Importación por beneficiario aplicada: ${result.insertedCount} entregas diarias (+${result.totalM3Insertados} m³).${creadosMsg}${replaceMsg} Lote reversible: ${result.batchLoteId}`,
+    });
+  } catch (error: any) {
+    console.error('Error en aplicarRegularizacionFormatoBeneficiarios:', error);
+    res.status(500).json({
+      message: 'Error al aplicar la importación por beneficiario.',
+      error: error.message,
+    });
   }
 };
 

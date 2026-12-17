@@ -13,6 +13,8 @@ router.get('/export-pdf', entregasController.exportarFormatoPdf);
 router.get('/regularizar/lotes', verifyToken, entregasController.getLotesRegularizacion);
 router.post('/regularizar/preview', verifyToken, uploadMemory.single('file'), entregasController.previewRegularizacionExcel);
 router.post('/regularizar/aplicar', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.aplicarRegularizacionHistorica);
+router.post('/regularizar/preview-formato', verifyToken, uploadMemory.single('file'), entregasController.previewRegularizacionFormatoBeneficiarios);
+router.post('/regularizar/aplicar-formato', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.aplicarRegularizacionFormatoBeneficiarios);
 router.post('/regularizar/redistribuir-horarios', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.redistribuirHorariosRegularizacion);
 router.delete('/regularizar/lote/:loteId', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.revertirLoteRegularizacion);
 router.delete('/regularizar/dia/:fecha', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.revertirDiaRegularizacion);
