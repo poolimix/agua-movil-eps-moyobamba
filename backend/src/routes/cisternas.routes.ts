@@ -5,6 +5,8 @@ import { verifyToken, requireRole } from '../middleware/auth.middleware';
 const router = Router();
 
 router.get('/', cisternasController.getAllCisternas);
+router.get('/:id/historial-posiciones', cisternasController.getHistorialPosicionesCisterna);
+router.get('/:id/fechas-historial', cisternasController.getFechasHistorialCisterna);
 
 // Operaciones protegidas por roles
 router.post('/', verifyToken, requireRole(['ADMIN', 'SUPERVISOR']), cisternasController.createCisterna);

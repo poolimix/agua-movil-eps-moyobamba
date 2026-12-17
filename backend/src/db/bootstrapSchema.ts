@@ -319,6 +319,28 @@ export const bootstrapSchema = async () => {
         (SELECT id FROM cisternas WHERE estado = 'Activa' ORDER BY id ASC LIMIT 1)
       )
       WHERE cisterna_id IS NULL;
+
+      -- 7. Tabla de Historial de Posiciones Satelitales GPS (Volvo Connect / Telemetría en vivo)
+      CREATE TABLE IF NOT EXISTS cisterna_posiciones_historial (
+        id SERIAL PRIMARY KEY,
+        cisterna_id INT REFERENCES cisternas(id) ON DELETE CASCADE,
+        vin VARCHAR(64),
+        placa VARCHAR(32),
+        latitud NUMERIC(10, 7) NOT NULL,
+        longitud NUMERIC(10, 7) NOT NULL,
+        velocidad_kmh NUMERIC(6, 2) DEFAULT 0,
+        rumbo NUMERIC(6, 2) DEFAULT 0,
+        altitud NUMERIC(8, 2),
+        odometro_km NUMERIC(12, 2),
+        combustible_pct NUMERIC(5, 2),
+        estado_motor VARCHAR(20) DEFAULT 'OFF',
+        trigger_type VARCHAR(60) DEFAULT 'POSITION',
+        fecha_hora TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (cisterna_id, fecha_hora)
+      );
+      CREATE INDEX IF NOT EXISTS idx_pos_hist_cisterna_fecha
+        ON cisterna_posiciones_historial(cisterna_id, fecha_hora DESC);
     `);
 
     // Asegurar esquema de configuración móvil y presupuesto dinámico

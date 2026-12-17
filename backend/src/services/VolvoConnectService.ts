@@ -21,6 +21,7 @@ interface VolvoVehiclePosition {
   odometerKilometers?: number;
   fuelLevelPercent?: number;
   ignitionState?: 'ON' | 'OFF' | 'RUNNING';
+  triggerType?: string;
 }
 
 class VolvoConnectService {
@@ -28,6 +29,7 @@ class VolvoConnectService {
   private lastSyncTime: string | null = null;
   private lastError: string | null = null;
   private cachedVehicles: VolvoVehicleInfo[] = [];
+  private lastHistorySyncMap: Map<string, number> = new Map();
 
   public isEnabled(): boolean {
     return process.env.VOLVO_CONNECT_ENABLED === 'true';
@@ -103,6 +105,76 @@ class VolvoConnectService {
     return this.cachedVehicles;
   }
 
+  private mapRawPosition(p: any): VolvoVehiclePosition {
+    // En rFMS v2.1 de Volvo Trucks, el bloque satelital viene en GNSSPosition o Position
+    const pos = p.GNSSPosition || p.Position || p;
+    const lat = Number(pos.Latitude !== undefined ? pos.Latitude : pos.latitude);
+    const lng = Number(pos.Longitude !== undefined ? pos.Longitude : pos.longitude);
+    const speed =
+      p.WheelBasedSpeed !== undefined
+        ? Number(p.WheelBasedSpeed)
+        : Number(pos.Speed || pos.speed || 0);
+    const triggerRaw =
+      typeof p.TriggerType === 'string'
+        ? p.TriggerType
+        : p.TriggerType?.TriggerType || p.TriggerType?.Context || 'POSITION';
+
+    return {
+      vin: p.VIN,
+      latitude: lat,
+      longitude: lng,
+      altitude: pos.Altitude !== undefined ? Number(pos.Altitude) : pos.altitude,
+      heading: pos.Heading !== undefined ? Number(pos.Heading) : pos.heading,
+      speedKilometersPerHour: Number.isFinite(speed) ? speed : 0,
+      timestamp:
+        pos.PositionDateTime ||
+        p.TriggerDateTime ||
+        p.CreatedDateTime ||
+        new Date().toISOString(),
+      odometerKilometers: p.TotalDistance ? Number(p.TotalDistance) / 1000 : undefined,
+      fuelLevelPercent: p.FuelLevel1 !== undefined ? Number(p.FuelLevel1) : undefined,
+      ignitionState: speed > 0 || p.EngineStatus === 'RUNNING' ? 'RUNNING' : 'OFF',
+      triggerType: String(triggerRaw || 'POSITION').slice(0, 60),
+    };
+  }
+
+  /**
+   * Persistir un punto de telemetría en el historial PostgreSQL sin duplicar timestamps
+   */
+  public async savePositionToHistory(
+    cisternaId: number,
+    placa: string,
+    pos: VolvoVehiclePosition
+  ): Promise<boolean> {
+    if (!pos.latitude || !pos.longitude || isNaN(pos.latitude) || isNaN(pos.longitude)) {
+      return false;
+    }
+    const res = await query(
+      `INSERT INTO cisterna_posiciones_historial (
+         cisterna_id, vin, placa, latitud, longitud, velocidad_kmh, rumbo,
+         altitud, odometro_km, combustible_pct, estado_motor, trigger_type, fecha_hora
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::timestamptz)
+       ON CONFLICT (cisterna_id, fecha_hora) DO NOTHING
+       RETURNING id`,
+      [
+        cisternaId,
+        pos.vin || null,
+        placa,
+        pos.latitude,
+        pos.longitude,
+        pos.speedKilometersPerHour ?? 0,
+        pos.heading ?? 0,
+        pos.altitude ?? null,
+        pos.odometerKilometers ?? null,
+        pos.fuelLevelPercent ?? null,
+        pos.ignitionState || 'OFF',
+        pos.triggerType || 'POSITION',
+        pos.timestamp,
+      ]
+    );
+    return res.rows.length > 0;
+  }
+
   /**
    * Consultar posiciones satelitales GPS recientes de la flota
    */
@@ -117,32 +189,109 @@ class VolvoConnectService {
       });
 
       const positions = res.data?.VehiclePosition || [];
-      return positions.map((p: any) => {
-        // En rFMS v2.1 de Volvo Trucks, el bloque satelital viene en GNSSPosition o Position
-        const pos = p.GNSSPosition || p.Position || p;
-        const lat = Number(pos.Latitude !== undefined ? pos.Latitude : pos.latitude);
-        const lng = Number(pos.Longitude !== undefined ? pos.Longitude : pos.longitude);
-        const speed = p.WheelBasedSpeed !== undefined ? Number(p.WheelBasedSpeed) : Number(pos.Speed || pos.speed || 0);
-
-        return {
-          vin: p.VIN,
-          latitude: lat,
-          longitude: lng,
-          altitude: pos.Altitude || pos.altitude,
-          heading: pos.Heading || pos.heading,
-          speedKilometersPerHour: speed,
-          timestamp: pos.PositionDateTime || p.TriggerDateTime || p.CreatedDateTime || new Date().toISOString(),
-          odometerKilometers: p.TotalDistance ? Number(p.TotalDistance) / 1000 : undefined,
-          fuelLevelPercent: p.FuelLevel1,
-          ignitionState: (speed > 0 || p.EngineStatus === 'RUNNING') ? 'RUNNING' : 'OFF',
-        };
-      });
+      return positions.map((p: any) => this.mapRawPosition(p));
     } catch (err: any) {
       if (err.response?.status === 404 || err.response?.status === 204) {
         return [];
       }
       throw err;
     }
+  }
+
+  /**
+   * Consultar historial de posiciones de un día completo en Volvo rFMS v2.1 (starttime..stoptime UTC)
+   */
+  public async fetchHistoricalPositions(
+    starttimeIso: string,
+    stoptimeIso: string,
+    vinFilter?: string
+  ): Promise<VolvoVehiclePosition[]> {
+    const { baseUrl } = this.getCredentials();
+    const headers = this.getAuthHeaders('application/vnd.fmsstandard.com.vehiclepositions.v2.1+json');
+    const collected: VolvoVehiclePosition[] = [];
+
+    let nextUrl: string | null = `${baseUrl}/vehiclepositions?starttime=${encodeURIComponent(
+      starttimeIso
+    )}&stoptime=${encodeURIComponent(stoptimeIso)}&datetype=created`;
+    if (vinFilter) {
+      nextUrl += `&vin=${encodeURIComponent(vinFilter)}`;
+    }
+
+    const maxPages = 5;
+    for (let page = 0; page < maxPages && nextUrl; page++) {
+      try {
+        if (page > 0) {
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+        const res: any = await axios.get(nextUrl, { headers, timeout: 15000 });
+        const rawList: any[] =
+          res.data?.VehiclePositionResponse?.VehiclePositions ||
+          res.data?.VehiclePosition ||
+          [];
+        for (const p of rawList) {
+          const mapped = this.mapRawPosition(p);
+          if (
+            (!vinFilter || mapped.vin === vinFilter) &&
+            mapped.latitude &&
+            mapped.longitude &&
+            !isNaN(mapped.latitude) &&
+            !isNaN(mapped.longitude)
+          ) {
+            collected.push(mapped);
+          }
+        }
+        const more = Boolean(res.data?.MoreDataAvailable);
+        const link = res.data?.MoreDataAvailableLink;
+        if (more && link) {
+          nextUrl = link.startsWith('http') ? link : `${baseUrl}${link.startsWith('/') ? '' : '/'}${link}`;
+        } else {
+          nextUrl = null;
+        }
+      } catch (err: any) {
+        if (err.response?.status === 404 || err.response?.status === 204) {
+          break;
+        }
+        throw err;
+      }
+    }
+
+    return collected;
+  }
+
+  /**
+   * Sincronizar y guardar en PostgreSQL el historial completo de posiciones de una cisterna para una fecha (YYYY-MM-DD hora Perú)
+   */
+  public async syncHistoricalPositionsForDate(
+    cisternaId: number,
+    vin: string,
+    placa: string,
+    fechaIso: string,
+    force = false
+  ): Promise<{ fetched: number; inserted: number; cached: boolean }> {
+    if (!this.isEnabled() || !vin) {
+      return { fetched: 0, inserted: 0, cached: true };
+    }
+
+    const cacheKey = `${cisternaId}:${fechaIso}`;
+    const lastSync = this.lastHistorySyncMap.get(cacheKey) || 0;
+    const cooldownMs = 90 * 1000; // 90s para respetar rate-limiting de Volvo Connect
+    if (!force && Date.now() - lastSync < cooldownMs) {
+      return { fetched: 0, inserted: 0, cached: true };
+    }
+
+    // Convertir día calendario Perú (UTC-5) a ventana UTC exacta
+    const startUtc = new Date(`${fechaIso}T00:00:00-05:00`).toISOString();
+    const stopUtc = new Date(`${fechaIso}T23:59:59-05:00`).toISOString();
+
+    const positions = await this.fetchHistoricalPositions(startUtc, stopUtc, vin);
+    let inserted = 0;
+    for (const pos of positions) {
+      const ok = await this.savePositionToHistory(cisternaId, placa, pos).catch(() => false);
+      if (ok) inserted++;
+    }
+
+    this.lastHistorySyncMap.set(cacheKey, Date.now());
+    return { fetched: positions.length, inserted, cached: false };
   }
 
   /**
@@ -197,14 +346,17 @@ class VolvoConnectService {
                  ultima_actualizacion_gps = $3,
                  enlace_gps_tracking = $5
              WHERE codigo_gps = $4 OR placa = $4
-             RETURNING placa;`,
+             RETURNING id, placa;`,
             [pos.latitude, pos.longitude, pos.timestamp, pos.vin, directTrackingUrl]
           );
 
           if (updateRes.rows.length > 0) {
+            const cisRow = updateRes.rows[0];
             positionsUpdated++;
+            // Guardar también en el historial permanente de posiciones GPS
+            await this.savePositionToHistory(cisRow.id, cisRow.placa, pos).catch(() => {});
             details.push({
-              placa: updateRes.rows[0].placa,
+              placa: cisRow.placa,
               vin: pos.vin,
               lat: pos.latitude,
               lng: pos.longitude,
