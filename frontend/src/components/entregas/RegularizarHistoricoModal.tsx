@@ -318,6 +318,38 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
     }
   };
 
+  const handleCuadrarMatrizOficial = async () => {
+    const ok = await dialogConfirm({
+      title: '⚖️ Cuadrar Ago–Nov 2026 con Matriz Oficial PNSU',
+      message:
+        'Se ajustarán automáticamente los volúmenes de Agosto (12.95 m³), Setiembre (647.70 m³), Octubre (688.35 m³) y Noviembre (695.70 m³) = 2,044.70 m³ por cada uno de los 6 sectores.\n\n• Conserva TODAS las entregas con foto y firma intactas.\n• Depura sobrantes duplicados sin foto (IMP-HIST).\n• No toca Diciembre ni otros años.\n\n¿Ejecutar cuadre automático ahora?',
+      type: 'info',
+      confirmText: 'Sí, Cuadrar Exacto',
+      cancelText: 'Cancelar',
+    });
+    if (!ok) return;
+
+    try {
+      setApplying(true);
+      const res = await api.post('/entregas/regularizar/cuadrar-matriz');
+      await dialogAlert({
+        title: 'Cuadre Completado',
+        message: res.data?.message || '✅ Entregas cuadradas exactamente con la Matriz Oficial.',
+        type: 'success',
+      });
+      await fetchLotes();
+      onCompleted();
+    } catch (err: any) {
+      dialogAlert({
+        title: 'Error en Cuadre',
+        message: err.response?.data?.message || 'No se pudo ejecutar el cuadre con la matriz.',
+        type: 'danger',
+      });
+    } finally {
+      setApplying(false);
+    }
+  };
+
   const handleRedistribuirHorarios = async () => {
     const ok = await dialogConfirm({
       title: '🕘 Ajustar horarios (9:00 AM - 5:00 PM)',
@@ -1175,22 +1207,41 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
                     <span style={{ fontSize: 12, color: '#0369a1', fontWeight: 600 }}>
                       🕘 ¿Tus registros anteriores quedaron con la misma hora (12:00)? Redistribúyelos por sector entre 9:00 AM y 5:00 PM.
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleRedistribuirHorarios}
-                      style={{
-                        background: '#0284c7',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: 8,
-                        padding: '6px 12px',
-                        fontSize: 12,
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      🕘 Horarios 9am–5pm
-                    </button>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        disabled={applying}
+                        onClick={handleCuadrarMatrizOficial}
+                        style={{
+                          background: '#059669',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: 8,
+                          padding: '6px 12px',
+                          fontSize: 12,
+                          fontWeight: 800,
+                          cursor: applying ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {applying ? '⏳ Cuadrando...' : '⚖️ Cuadrar Ago–Nov (2,044.70 m³)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRedistribuirHorarios}
+                        style={{
+                          background: '#0284c7',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: 8,
+                          padding: '6px 12px',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        🕘 Horarios 9am–5pm
+                      </button>
+                    </div>
                   </div>
 
                   {lotes.map((lote) => {
