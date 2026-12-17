@@ -84,7 +84,15 @@ export const getStats = async (req: Request, res: Response) => {
         COUNT(*) as total, 
         COALESCE(SUM(e.litros_entregados), 0) as total_litros,
         COUNT(DISTINCT e.beneficiario_id) as familias_atendidas,
-        COALESCE(SUM(b.num_miembros), 0) as poblacion_beneficiada,
+        COALESCE((
+          SELECT SUM(b2.num_miembros)
+          FROM beneficiarios b2
+          WHERE b2.id IN (
+            SELECT DISTINCT e2.beneficiario_id
+            FROM entregas_agua e2
+            ${entregasWhereE.replace(/\be\./g, 'e2.')}
+          )
+        ), 0) as poblacion_beneficiada,
         MIN(${deliveryDateExprE}) as fecha_min,
         MAX(${deliveryDateExprE}) as fecha_max,
         MAX(CASE WHEN e.lote_deposito_id LIKE 'IMP-HIST-%' THEN ${deliveryDateExprE} END) as fecha_max_regularizada
