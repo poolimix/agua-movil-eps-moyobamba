@@ -161,36 +161,81 @@ export const parsearFormatoBeneficiariosExcel = (
   }
 ): ParseFormatoResult => {
   const wb = xlsx.read(buffer, { type: 'buffer' });
-  const sheetName = wb.SheetNames[0];
-  if (!sheetName) {
+  if (!wb.SheetNames || wb.SheetNames.length === 0) {
     throw new Error('El archivo Excel no contiene hojas válidas.');
   }
 
-  const ws = wb.Sheets[sheetName];
-  const rows: any[][] = xlsx.utils.sheet_to_json(ws, { header: 1, defval: '' }) as any[][];
+  // Buscar en TODAS las hojas del libro aquella que contenga "FORMATO DE ENTREGA DE AGUA" (o "JEFE DE FAMILIA")
+  let sheetName = wb.SheetNames[0];
+  let rows: any[][] = [];
+  let hits: Array<{ r: number; c: number }> = [];
+
+  const findHitsInRows = (grid: any[][], mode: 'FORMATO' | 'ZONA' | 'JEFE') => {
+    const found: Array<{ r: number; c: number }> = [];
+    for (let r = 0; r < grid.length; r++) {
+      const row = grid[r] || [];
+      for (let c = 0; c < row.length; c++) {
+        const txt = String(row[c] || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toUpperCase()
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!txt) continue;
+        if (mode === 'FORMATO' && txt.includes('FORMATO DE ENTREGA')) {
+          found.push({ r, c });
+        } else if (mode === 'ZONA' && txt.includes('ZONA DE DISTRIBUCI')) {
+          found.push({ r: Math.max(0, r - 3), c: Math.max(0, c - 6) });
+        } else if (mode === 'JEFE' && txt.includes('JEFE DE FAMILIA')) {
+          found.push({ r: Math.max(0, r - 7), c: Math.max(0, c - 7) });
+        }
+      }
+    }
+    return found;
+  };
+
+  for (const mode of ['FORMATO', 'ZONA', 'JEFE'] as const) {
+    for (const sName of wb.SheetNames) {
+      const wsCandidate = wb.Sheets[sName];
+      const grid: any[][] = xlsx.utils.sheet_to_json(wsCandidate, { header: 1, defval: '' }) as any[][];
+      const candidateHits = findHitsInRows(grid, mode);
+      if (candidateHits.length > 0) {
+        sheetName = sName;
+        rows = grid;
+        hits = candidateHits;
+        break;
+      }
+    }
+    if (hits.length > 0) break;
+  }
+
+  if (hits.length === 0) {
+    // Verificar si el usuario subió otro tipo de Excel (ej. Matriz PNSU o Facturación) para darle una guía clara
+    const firstGrid: any[][] = xlsx.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }) as any[][];
+    const sampleText = firstGrid
+      .slice(0, 15)
+      .flat()
+      .map((x) => String(x || '').toUpperCase())
+      .join(' ');
+    if (sampleText.includes('INDICADOR: VOLUMEN DE AGUA') || sampleText.includes('EJECUCION PRESUPUESTAL')) {
+      throw new Error(
+        `Este archivo ("${originalName}") es la Matriz del Convenio PNSU. Súbelo en el módulo "Presupuesto ➔ Importar Matriz Quincenal".`
+      );
+    }
+    if (sampleText.includes('DISTRIBUCI') && sampleText.includes('SECTORES')) {
+      throw new Error(
+        `Este archivo ("${originalName}") es el consolidado por sector (Facturación). Súbelo en la pestaña "📊 Por Sector (Facturación)".`
+      );
+    }
+    throw new Error(
+      `No se encontró el formato de entrega por beneficiario en ninguna hoja del archivo "${originalName}" (hojas revisadas: ${wb.SheetNames.join(', ')}).`
+    );
+  }
 
   const detected = detectarPeriodo(originalName, sheetName, rows);
   const anio = opts?.anio && opts.anio >= 2020 && opts.anio <= 2035 ? opts.anio : detected.anio;
   const mes = opts?.mes && opts.mes >= 1 && opts.mes <= 12 ? opts.mes : detected.mes;
   const maxDiaMes = getDaysInMonth(anio, mes);
-
-  // Localizar todos los bloques "FORMATO DE ENTREGA DE AGUA"
-  const hits: Array<{ r: number; c: number }> = [];
-  for (let r = 0; r < rows.length; r++) {
-    const row = rows[r] || [];
-    for (let c = 0; c < row.length; c++) {
-      const txt = String(row[c] || '').toUpperCase();
-      if (txt.includes('FORMATO DE ENTREGA DE AGUA')) {
-        hits.push({ r, c });
-      }
-    }
-  }
-
-  if (hits.length === 0) {
-    throw new Error(
-      'No se encontró el encabezado "FORMATO DE ENTREGA DE AGUA" en la primera hoja del Excel.'
-    );
-  }
 
   // Determinar si los bloques son horizontales (lado a lado) o verticales (uno debajo del otro)
   const uniqueRows = new Set(hits.map((h) => h.r));
