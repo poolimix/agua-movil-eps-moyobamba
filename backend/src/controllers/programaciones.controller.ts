@@ -610,37 +610,81 @@ export const getAvancesCalendario = async (req: Request, res: Response) => {
     const nombresMeses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
     const nombreMesActual = `${nombresMeses[mes - 1]} ${anio}`;
 
-    // 1. Entregas acumuladas globales de la programación
+    const deliveryDateExprE = `COALESCE(NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(e.fecha_hora, 'YYYY-MM-DD'))`;
+
+    // Normalizar sectores asignados a la programación para incluir TODAS las entregas realizadas en esos sectores
+    // (tanto las vinculadas por programacion_id como las regularizadas/registradas en campo en esos mismos sectores)
+    const rawSectoresStr = String(prog.sectores_seleccionados || prog.zona || '').trim();
+    const progSectoresTokens = rawSectoresStr
+      .split(/[,;/]+/)
+      .map((s) =>
+        s
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toUpperCase()
+          .trim()
+      )
+      .filter((s) => s.length >= 3 && s !== 'SECTOR GENERAL' && s !== 'TODOS');
+
+    const normSectorSql = `UPPER(TRANSLATE(COALESCE(b.sector_aahh, b.sector, ''), 'ÁÉÍÓÚáéíóúÑñ', 'AEIOUaeiounn'))`;
+    const sectorMatchClauses: string[] = [`e.programacion_id = $1`];
+    const baseFilterParams: any[] = [id];
+
+    if (progSectoresTokens.length > 0) {
+      const secOrs = progSectoresTokens.map((tok) => {
+        const keyword = tok.includes('BRISA')
+          ? 'BRISA'
+          : tok.includes('EUCALIPT')
+          ? 'EUCALIPT'
+          : tok.includes('INDANE') || tok.includes('SOL')
+          ? 'INDAN'
+          : tok.includes('SANTIAGO') || tok.includes('8 VALLE')
+          ? 'SANTIAGO'
+          : tok.includes('BORJA')
+          ? 'BORJA'
+          : tok.includes('LORENZO')
+          ? 'LORENZO'
+          : tok.slice(0, 10);
+        baseFilterParams.push(`%${keyword}%`);
+        return `${normSectorSql} LIKE $${baseFilterParams.length}`;
+      });
+      sectorMatchClauses.push(`(${secOrs.join(' OR ')})`);
+    }
+    const scopeWhere = `(${sectorMatchClauses.join(' OR ')})`;
+
+    // 1. Entregas acumuladas globales del año seleccionado para esta programación / sectores
     const totalProgRes = await query(`
       SELECT 
-        COUNT(id)::int as total_entregas,
-        COALESCE(SUM(litros_entregados), 0)::numeric as total_litros,
-        COUNT(DISTINCT beneficiario_id)::int as familias_atendidas
-      FROM entregas_agua
-      WHERE programacion_id = $1
-    `, [id]);
+        COUNT(e.id)::int as total_entregas,
+        COALESCE(SUM(e.litros_entregados), 0)::numeric as total_litros,
+        COUNT(DISTINCT e.beneficiario_id)::int as familias_atendidas
+      FROM entregas_agua e
+      LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
+      WHERE ${scopeWhere}
+        AND SUBSTRING(${deliveryDateExprE} FROM 1 FOR 4) = $${baseFilterParams.length + 1}
+    `, [...baseFilterParams, String(anio)]);
 
     const totalLitrosEntregados = parseFloat(totalProgRes.rows[0]?.total_litros || '0');
     const metaLitrosTotal = parseFloat(prog.litros_programados || '3666750');
     const pctAvanceGlobal = metaLitrosTotal > 0 ? Math.min(100, Math.round((totalLitrosEntregados / metaLitrosTotal) * 100)) : 0;
 
     // 2. Entregas del mes seleccionado agrupadas por fecha (YYYY-MM-DD)
+    const ymPrefix = `${anio}-${String(mes).padStart(2, '0')}`;
     const entregasPorDiaRes = await query(`
       SELECT 
-        TO_CHAR(fecha_hora, 'YYYY-MM-DD') as fecha_str,
-        COALESCE(SUM(litros_entregados), 0)::numeric as litros,
-        COUNT(DISTINCT beneficiario_id)::int as familias,
-        COUNT(id)::int as entregas
-      FROM entregas_agua
-      WHERE programacion_id = $1
-        AND EXTRACT(YEAR FROM fecha_hora) = $2
-        AND EXTRACT(MONTH FROM fecha_hora) = $3
-      GROUP BY TO_CHAR(fecha_hora, 'YYYY-MM-DD')
-    `, [id, anio, mes]);
+        ${deliveryDateExprE} as fecha_str,
+        COALESCE(SUM(e.litros_entregados), 0)::numeric as litros,
+        COUNT(DISTINCT e.beneficiario_id)::int as familias,
+        COUNT(e.id)::int as entregas
+      FROM entregas_agua e
+      LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
+      WHERE ${scopeWhere}
+        AND ${deliveryDateExprE} LIKE $${baseFilterParams.length + 1} || '%'
+      GROUP BY 1
+    `, [...baseFilterParams, ymPrefix]);
 
     const mapaDiasEntregas = new Map<string, { litros: number; familias: number; entregas: number }>();
     let totalLitrosMes = 0;
-    let totalFamiliasMesSet = new Set<number>();
 
     entregasPorDiaRes.rows.forEach(r => {
       mapaDiasEntregas.set(r.fecha_str, {
@@ -650,6 +694,15 @@ export const getAvancesCalendario = async (req: Request, res: Response) => {
       });
       totalLitrosMes += parseFloat(r.litros) || 0;
     });
+
+    const famMesRes = await query(`
+      SELECT COUNT(DISTINCT e.beneficiario_id)::int as fam_mes
+      FROM entregas_agua e
+      LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
+      WHERE ${scopeWhere}
+        AND ${deliveryDateExprE} LIKE $${baseFilterParams.length + 1} || '%'
+    `, [...baseFilterParams, ymPrefix]);
+    const totalFamiliasMesDistinct = parseInt(famMesRes.rows[0]?.fam_mes || '0', 10);
 
     // 3. Generar la matriz completa de días del mes (1 al fin de mes)
     const diasEnElMes = new Date(anio, mes, 0).getDate();
@@ -700,32 +753,58 @@ export const getAvancesCalendario = async (req: Request, res: Response) => {
 
     const semRes = await query(`
       SELECT 
-        COALESCE(SUM(litros_entregados), 0)::numeric as litros_semana,
-        COUNT(DISTINCT beneficiario_id)::int as familias_semana
-      FROM entregas_agua
-      WHERE programacion_id = $1
-        AND fecha_hora >= $2 AND fecha_hora <= $3
-    `, [id, `${lunesEstaSemana.toISOString().slice(0, 10)} 00:00:00`, `${domingoEstaSemana.toISOString().slice(0, 10)} 23:59:59`]);
+        COALESCE(SUM(e.litros_entregados), 0)::numeric as litros_semana,
+        COUNT(DISTINCT e.beneficiario_id)::int as familias_semana
+      FROM entregas_agua e
+      LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
+      WHERE ${scopeWhere}
+        AND ${deliveryDateExprE} >= $${baseFilterParams.length + 1}
+        AND ${deliveryDateExprE} <= $${baseFilterParams.length + 2}
+    `, [...baseFilterParams, lunesEstaSemana.toISOString().slice(0, 10), domingoEstaSemana.toISOString().slice(0, 10)]);
 
     const inicioSemStr = lunesEstaSemana.toLocaleDateString('es-PE', { day: '2-digit', month: 'short' });
     const finSemStr = domingoEstaSemana.toLocaleDateString('es-PE', { day: '2-digit', month: 'short' });
 
-    // 5. Desglose de Semanas del Mes (Semana 1 a 5)
+    // 5. Desglose de Semanas del Mes (Semana 1 a 5) con campos compatibles para UI
     const desgloseSemanasMes: any[] = [];
     let weekIndex = 1;
     for (let i = 0; i < diasCalendarioMes.length; i += 7) {
       const slice = diasCalendarioMes.slice(i, i + 7);
-      const ltsSem = slice.reduce((acc, curr) => acc + curr.litrosEntregados, 0);
-      const famSem = slice.reduce((acc, curr) => acc + curr.familiasAtendidas, 0);
+      const dIni = slice[0]?.diaNumero || 1;
+      const dFin = slice[slice.length - 1]?.diaNumero || dIni;
+      const fIniStr = slice[0]?.fecha || `${ymPrefix}-01`;
+      const fFinStr = slice[slice.length - 1]?.fecha || fIniStr;
+      const ltsSem = Number(slice.reduce((acc, curr) => acc + curr.litrosEntregados, 0).toFixed(2));
+      const diasActivosSem = slice.filter((d) => d.litrosEntregados > 0).length;
+
+      const famSemRes = await query(`
+        SELECT COUNT(DISTINCT e.beneficiario_id)::int as fam_sem
+        FROM entregas_agua e
+        LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
+        WHERE ${scopeWhere}
+          AND ${deliveryDateExprE} >= $${baseFilterParams.length + 1}
+          AND ${deliveryDateExprE} <= $${baseFilterParams.length + 2}
+      `, [...baseFilterParams, fIniStr, fFinStr]);
+      const famSem = parseInt(famSemRes.rows[0]?.fam_sem || '0', 10);
+
       const metaSemanalLts = Math.round(cuotaMesLitros / 4);
       const pctSem = metaSemanalLts > 0 ? Math.min(100, Math.round((ltsSem / metaSemanalLts) * 100)) : 0;
+      const rangoTexto = `${dIni} al ${dFin} de ${nombresMeses[mes - 1]}`;
 
       desgloseSemanasMes.push({
         numeroSemana: weekIndex,
-        etiqueta: `Semana ${weekIndex} (${slice[0]?.diaNumero} al ${slice[slice.length - 1]?.diaNumero} de ${nombresMeses[mes - 1]})`,
+        semana: `Semana ${weekIndex}`,
+        rango: rangoTexto,
+        etiqueta: `Semana ${weekIndex} (${rangoTexto})`,
+        fechaInicio: fIniStr,
+        fechaFin: fFinStr,
+        diasConEntrega: diasActivosSem,
         entregadoLitros: ltsSem,
+        entregadoM3: Number((ltsSem / 1000).toFixed(2)),
+        familias: famSem,
         familiasAtendidas: famSem,
         metaLitros: metaSemanalLts,
+        metaSemanalLitros: metaSemanalLts,
         pctAvance: pctSem
       });
       weekIndex++;
@@ -734,14 +813,15 @@ export const getAvancesCalendario = async (req: Request, res: Response) => {
     // 6. Desglose Anual Mes a Mes (Enero a Diciembre)
     const mesesAnioRes = await query(`
       SELECT 
-        EXTRACT(MONTH FROM fecha_hora)::int as mes_num,
-        COALESCE(SUM(litros_entregados), 0)::numeric as total_litros,
-        COUNT(DISTINCT beneficiario_id)::int as familias
-      FROM entregas_agua
-      WHERE programacion_id = $1
-        AND EXTRACT(YEAR FROM fecha_hora) = $2
-      GROUP BY EXTRACT(MONTH FROM fecha_hora)
-    `, [id, anio]);
+        CAST(SUBSTRING(${deliveryDateExprE} FROM 6 FOR 2) AS INT) as mes_num,
+        COALESCE(SUM(e.litros_entregados), 0)::numeric as total_litros,
+        COUNT(DISTINCT e.beneficiario_id)::int as familias
+      FROM entregas_agua e
+      LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
+      WHERE ${scopeWhere}
+        AND SUBSTRING(${deliveryDateExprE} FROM 1 FOR 4) = $${baseFilterParams.length + 1}
+      GROUP BY 1
+    `, [...baseFilterParams, String(anio)]);
 
     const mapaMeses = new Map<number, number>();
     mesesAnioRes.rows.forEach(r => mapaMeses.set(r.mes_num, parseFloat(r.total_litros) || 0));
@@ -778,7 +858,7 @@ export const getAvancesCalendario = async (req: Request, res: Response) => {
         mesNumero: mes,
         anio,
         entregadoMesLitros: totalLitrosMes,
-        familiasAtendidasMes: Array.from(totalFamiliasMesSet).length || mapaDiasEntregas.size,
+        familiasAtendidasMes: totalFamiliasMesDistinct,
         diasAtencionMes: diasConRepartoCount,
         pctAvanceMes
       },

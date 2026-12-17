@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import Pagination from '../components/Pagination';
 import DaysOfWeekSelector from '../components/DaysOfWeekSelector';
@@ -156,6 +157,7 @@ const dropdownItemLinkStyle: React.CSSProperties = {
 };
 
 export default function ProgramacionesPage() {
+  const navigate = useNavigate();
   const [activeDropdownId, setActiveDropdownId] = useState<number | null>(null);
   const [dropdownCoords, setDropdownCoords] = useState<{ top: number; right: number } | null>(null);
 
@@ -1328,16 +1330,23 @@ export default function ProgramacionesPage() {
                 return (
                   <div
                     key={dia.fecha}
+                    onClick={() => {
+                      if (selectedProgCalendar) {
+                        navigate(`/entregas?abrirDeposito=1&fecha=${dia.fecha}&progId=${selectedProgCalendar.id}`);
+                      }
+                    }}
+                    title="Clic para registrar entrega manual de agua en esta fecha"
                     style={{
                       background: hasDelivery ? '#ecfdf5' : (dia.esDiaAtencion ? '#f0f9ff' : '#ffffff'),
                       border: dia.esHoy ? '2px solid #0284c7' : (hasDelivery ? '1.5px solid #a7f3d0' : (dia.esDiaAtencion ? '1px solid #bae6fd' : '1px solid #e2e8f0')),
                       borderRadius: 10,
                       padding: 8,
-                      minHeight: 92,
+                      minHeight: 98,
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
                       position: 'relative',
+                      cursor: 'pointer',
                       boxShadow: dia.esHoy ? '0 0 0 2px rgba(2, 132, 199, 0.2)' : 'none'
                     }}
                   >
@@ -1359,20 +1368,23 @@ export default function ProgramacionesPage() {
 
                     {hasDelivery ? (
                       <div style={{ marginTop: 4 }}>
-                        <div style={{ fontSize: 12, fontWeight: 900, color: '#047857' }}>
-                          💧 {Number(dia.litrosEntregados).toLocaleString()} L
+                        <div style={{ fontSize: 12.5, fontWeight: 900, color: '#047857' }}>
+                          💧 {(Number(dia.litrosEntregados) / 1000).toFixed(2)} m³
                         </div>
                         <div style={{ fontSize: 10, color: '#065f46', fontWeight: 700, marginTop: 1 }}>
-                          👥 {dia.familiasAtendidas} familias
+                          👥 {dia.familiasAtendidas} fam.
                         </div>
-                        <div style={{ fontSize: 9, color: '#059669', fontWeight: 800, marginTop: 2 }}>
-                          ✓ Reparto Realizado
+                        <div style={{ fontSize: 9, color: '#0284c7', fontWeight: 800, marginTop: 3 }}>
+                          + Entregar / Editar
                         </div>
                       </div>
                     ) : (
-                      <div style={{ marginTop: 'auto', textAlign: 'center' }}>
-                        <span style={{ fontSize: 10, color: '#94a3b8' }}>
+                      <div style={{ marginTop: 'auto', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span style={{ fontSize: 9.5, color: '#94a3b8' }}>
                           {dia.esDiaAtencion ? 'Programado' : 'Sin ruta'}
+                        </span>
+                        <span style={{ fontSize: 9.5, fontWeight: 800, color: '#0284c7', background: '#e0f2fe', borderRadius: 4, padding: '1px 5px' }}>
+                          + Entregar
                         </span>
                       </div>
                     )}
@@ -1423,10 +1435,13 @@ export default function ProgramacionesPage() {
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 10 }}>
                       <span style={{ fontSize: 18, fontWeight: 900, color: '#0f172a' }}>
-                        {Number(sem.entregadoLitros || 0).toLocaleString()} <span style={{ fontSize: 11, color: '#64748b' }}>Lts</span>
+                        {(Number(sem.entregadoLitros || 0) / 1000).toFixed(2)} <span style={{ fontSize: 11, color: '#0284c7', fontWeight: 800 }}>m³</span>
+                        <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600, marginLeft: 4 }}>
+                          ({Number(sem.entregadoLitros || 0).toLocaleString()} L)
+                        </span>
                       </span>
                       <span style={{ fontSize: 11, color: '#64748b' }}>
-                        Meta: {Number(sem.metaSemanalLitros || 0).toLocaleString()} L ({pct}%)
+                        Meta: {((Number(sem.metaSemanalLitros || sem.metaLitros || 0)) / 1000).toFixed(1)} m³ ({pct}%)
                       </span>
                     </div>
 
@@ -1434,8 +1449,28 @@ export default function ProgramacionesPage() {
                       <div style={{ width: `${Math.min(100, pct)}%`, height: '100%', background: cumplida ? '#10b981' : '#0284c7', borderRadius: 4 }} />
                     </div>
 
-                    <div style={{ fontSize: 11, color: '#475569', marginTop: 6 }}>
-                      👥 Familias atendidas: <strong>{sem.familias || 0}</strong>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, gap: 6 }}>
+                      <span style={{ fontSize: 11, color: '#475569' }}>
+                        👥 <strong>{sem.familias || sem.familiasAtendidas || 0}</strong> fam. • 📅 <strong>{sem.diasConEntrega || 0}</strong> días
+                      </span>
+                      {selectedProgCalendar && sem.fechaInicio && (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/entregas?abrirDeposito=1&fecha=${sem.fechaInicio}&progId=${selectedProgCalendar.id}`)}
+                          style={{
+                            padding: '4px 9px',
+                            borderRadius: 6,
+                            border: 'none',
+                            background: '#0284c7',
+                            color: '#fff',
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          + Entregar
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

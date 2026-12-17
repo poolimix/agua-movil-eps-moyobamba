@@ -339,8 +339,14 @@ export default function EntregasPage() {
     };
   };
 
-  const handleOpenDepositoModal = async () => {
+  const handleOpenDepositoModal = async (fechaOverride?: unknown, progIdOverride?: string) => {
     try {
+      const fStr = typeof fechaOverride === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fechaOverride) ? fechaOverride : undefined;
+      const targetFecha = fStr || fechaDeposito;
+      if (fStr) {
+        setFechaDeposito(fStr);
+      }
+
       const [benefRes, progRes] = await Promise.all([
         api.get('/beneficiarios?limit=5000'),
         api.get('/programaciones'),
@@ -357,15 +363,17 @@ export default function EntregasPage() {
       setSectorDeposito(initialSector);
 
       // Marcar inteligentemente solo los que tienen cuota semanal pendiente
-      const { idsSeleccionados } = obtenerBeneficiariosPendientesSector(benefs, initialSector, fechaDeposito);
+      const { idsSeleccionados } = obtenerBeneficiariosPendientesSector(benefs, initialSector, targetFecha);
       setSelectedBenefIdsDeposito(idsSeleccionados);
 
       // VOLUMEN DIARIO POR DEFECTO: Calculado estrictamente por la cantidad de familiares elegidos (50 L/hab/día)
-      const calc = calcularEstimadoSemanalParaIds(benefs, idsSeleccionados, fechaDeposito);
+      const calc = calcularEstimadoSemanalParaIds(benefs, idsSeleccionados, targetFecha);
       const volumenDiarioPorDefecto = calc.cuotaDiariaTotal > 0 ? calc.cuotaDiariaTotal : 5000;
       setLitrosTotalesDeposito(String(volumenDiarioPorDefecto));
 
-      if (progs.length > 0 && !programacionIdDeposito) {
+      if (progIdOverride) {
+        setProgramacionIdDeposito(String(progIdOverride));
+      } else if (progs.length > 0 && !programacionIdDeposito) {
         setProgramacionIdDeposito(String(progs[0].id));
       }
       setSearchBenefDeposito('');
@@ -379,6 +387,17 @@ export default function EntregasPage() {
       });
     }
   };
+
+  // Auto-abrir modal de Depósito Único cuando se llega desde el Calendario de Programaciones (?abrirDeposito=1&fecha=...)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('abrirDeposito') === '1') {
+      const fParam = params.get('fecha') || undefined;
+      const pParam = params.get('progId') || undefined;
+      window.history.replaceState({}, '', window.location.pathname);
+      handleOpenDepositoModal(fParam, pParam);
+    }
+  }, []);
 
   const handleChangeFechaDepositoWeb = (nuevaFecha: string) => {
     if (!nuevaFecha) return;
