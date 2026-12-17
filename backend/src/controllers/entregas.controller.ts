@@ -2688,6 +2688,21 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
           });
         }
 
+        // Si existen filas en sectores no reconocidos (ej. 'OTROS' / sector vacío, típico de San Lorenzo 0.25 m³ en Agosto),
+        // reasignarlas al primer sector objetivo que tenga 0 registros en ese mes para no duplicar el volumen del mes
+        const targetKeys = Object.keys(sectoresObj);
+        for (const [secKey, extraItems] of Array.from(bySector.entries())) {
+          if (!targetKeys.includes(secKey)) {
+            const emptyTargetKey = targetKeys.find(
+              (tk) => (sectoresObj[tk] || 0) > 0 && (bySector.get(tk) || []).length === 0
+            );
+            if (emptyTargetKey) {
+              bySector.set(emptyTargetKey, extraItems);
+              bySector.delete(secKey);
+            }
+          }
+        }
+
         let objetivoMesLts = 0;
         let despuesMesLts = 0;
 
@@ -2737,27 +2752,30 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
             if (benId) {
               const fechaFin = ym === '2026-08' ? '2026-08-31' : `${ym}-28`;
               const localId = `imp-cuadre-${ym}-${secKey.replace(/[^A-Z0-9]/g, '_')}`;
-              await client.query(
-                `INSERT INTO entregas_agua (
-                  local_id, lote_deposito_id, beneficiario_id, programacion_id, cisterna_id, conductor_id,
-                  cuota_programada, litros_entregados, saldo_pendiente, estado_entrega,
-                  observaciones_entrega, fecha_captura, fecha_hora, fecha_asignada, dia_entrega, sincronizado
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,'COMPLETA',$9,$10::timestamp,$10::timestamp,$11,'Regularización',1)`,
-                [
-                  localId,
-                  batchLoteId,
-                  benId,
-                  defaultProgId,
-                  defaultCisternaId,
-                  defaultConductorId,
-                  targetLts,
-                  targetLts,
-                  `Cuadre Oficial Matriz PNSU (${secKey} • ${targetM3.toFixed(2)} m³)`,
-                  `${fechaFin} 10:30:00`,
-                  fechaFin,
-                ]
-              );
-              totalInsertados++;
+              const exCuadre = await client.query(`SELECT id FROM entregas_agua WHERE local_id = $1 LIMIT 1`, [localId]);
+              if (exCuadre.rows.length === 0) {
+                await client.query(
+                  `INSERT INTO entregas_agua (
+                    local_id, lote_deposito_id, beneficiario_id, programacion_id, cisterna_id, conductor_id,
+                    cuota_programada, litros_entregados, saldo_pendiente, estado_entrega,
+                    observaciones_entrega, fecha_captura, fecha_hora, fecha_asignada, dia_entrega, sincronizado
+                  ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,'COMPLETA',$9,$10::timestamp,$10::timestamp,$11,'Regularización',1)`,
+                  [
+                    localId,
+                    batchLoteId,
+                    benId,
+                    defaultProgId,
+                    defaultCisternaId,
+                    defaultConductorId,
+                    targetLts,
+                    targetLts,
+                    `Cuadre Oficial Matriz PNSU (${secKey} • ${targetM3.toFixed(2)} m³)`,
+                    `${fechaFin} 10:30:00`,
+                    fechaFin,
+                  ]
+                );
+                totalInsertados++;
+              }
               despuesMesLts += targetLts;
             }
             continue;
@@ -2791,6 +2809,53 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
             despuesMesLts += currentLts;
           }
         }
+
+        // Verificación final del total real del mes en BD (elimina cualquier sobrante imp-cuadre sin foto si excede el objetivo)
+        const totalRealMesRes = await client.query(
+          `SELECT id, litros_entregados, lote_deposito_id, foto_url
+           FROM entregas_agua
+           WHERE COALESCE(
+             NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''),
+             TO_CHAR(fecha_hora, 'YYYY-MM-DD')
+           ) LIKE $1 || '%'
+           ORDER BY id DESC`,
+          [ym]
+        );
+        let totalRealLts = Math.round(
+          totalRealMesRes.rows.reduce((s: number, r: any) => s + (parseFloat(r.litros_entregados) || 0), 0)
+        );
+        if (totalRealLts > objetivoMesLts) {
+          let excess = totalRealLts - objetivoMesLts;
+          // Primero quitar registros imp-cuadre sin foto que sobren exactamente
+          for (const r of totalRealMesRes.rows) {
+            if (excess <= 0) break;
+            const lts = Math.round(parseFloat(r.litros_entregados) || 0);
+            const hasFoto = Boolean(r.foto_url && String(r.foto_url).trim() !== '');
+            const isCuadre = String(r.lote_deposito_id || '').startsWith('IMP-HIST-CUADRE-');
+            if (isCuadre && !hasFoto && lts <= excess) {
+              await client.query(`DELETE FROM entregas_agua WHERE id = $1`, [r.id]);
+              excess -= lts;
+              totalRealLts -= lts;
+              totalEliminadosDup++;
+            }
+          }
+          // Si aún queda un pequeño sobrante (por fila en sector no mapeado), descontarlo de la fila más grande del mes sin borrar foto
+          if (excess > 0) {
+            const targetRow = totalRealMesRes.rows.find(
+              (r: any) => Math.round(parseFloat(r.litros_entregados) || 0) > excess
+            );
+            if (targetRow) {
+              const newVal = Math.round(parseFloat(targetRow.litros_entregados) || 0) - excess;
+              await client.query(
+                `UPDATE entregas_agua SET litros_entregados = $1, cuota_programada = $1 WHERE id = $2`,
+                [newVal, targetRow.id]
+              );
+              totalRealLts -= excess;
+              totalAjustados++;
+            }
+          }
+        }
+        despuesMesLts = totalRealLts;
 
         mesesReporte.push({
           mes: ym,
