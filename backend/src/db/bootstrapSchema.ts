@@ -244,8 +244,16 @@ export const bootstrapSchema = async () => {
       ALTER TABLE entregas_agua ADD COLUMN IF NOT EXISTS observaciones TEXT;
       ALTER TABLE entregas_agua ADD COLUMN IF NOT EXISTS dia_entrega VARCHAR(50);
       ALTER TABLE entregas_agua ADD COLUMN IF NOT EXISTS fecha_asignada DATE;
+      ALTER TABLE entregas_agua ADD COLUMN IF NOT EXISTS lote_deposito_id VARCHAR(120);
       ALTER TABLE entregas_agua ADD COLUMN IF NOT EXISTS sincronizado INT DEFAULT 1;
       CREATE UNIQUE INDEX IF NOT EXISTS idx_entregas_agua_local_id ON entregas_agua (local_id) WHERE local_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_entregas_agua_beneficiario ON entregas_agua (beneficiario_id);
+      CREATE INDEX IF NOT EXISTS idx_entregas_agua_programacion ON entregas_agua (programacion_id);
+      CREATE INDEX IF NOT EXISTS idx_entregas_agua_fecha_hora ON entregas_agua (fecha_hora DESC);
+      CREATE INDEX IF NOT EXISTS idx_entregas_agua_fecha_asignada ON entregas_agua (fecha_asignada DESC);
+      CREATE INDEX IF NOT EXISTS idx_entregas_agua_lote ON entregas_agua (lote_deposito_id) WHERE lote_deposito_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_beneficiarios_sector ON beneficiarios (sector_aahh);
+      CREATE INDEX IF NOT EXISTS idx_control_calidad_fecha ON control_calidad (fecha_hora DESC);
 
       -- Asegurar tabla y columnas en programaciones
       CREATE TABLE IF NOT EXISTS programaciones (

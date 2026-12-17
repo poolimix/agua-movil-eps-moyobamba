@@ -1,4 +1,4 @@
-import { query } from '../db';
+import { query, withTransaction } from '../db';
 import * as xlsx from 'xlsx';
 
 export interface MesPresupuestoRow {
@@ -928,55 +928,56 @@ export const importarMatrizQuincenalExcel = async (
     throw new Error('No se encontraron partidas presupuestales válidas en el archivo Excel.');
   }
 
-  // Reemplazar partidas del año con las de la Matriz Quincenal
-  await query('DELETE FROM presupuesto_partidas WHERE anio = $1', [anio]);
-  for (const p of partidasLeidas) {
-    await query(
-      `INSERT INTO presupuesto_partidas
-        (anio, codigo_partida, partida, unidad, cantidad, costo_unitario, programado, devengado, girado, estado, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [anio, p.codigo_partida, p.partida, p.unidad, p.cantidad, p.costo_unitario, p.programado, p.devengado, p.girado, p.estado, userEmail]
-    );
-  }
-
-  // Actualizar presupuesto_mensual (12 meses) con los totales mensuales de la matriz
+  // Reemplazar partidas y actualizar meses de forma atómica (transacción SQL)
   const MESES_NOMBRES = [
     'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
     'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'
   ];
 
   let mesesActualizados = 0;
-  if (totalRow) {
-    for (let mIdx = 0; mIdx < 12; mIdx++) {
-      const mesNum = mIdx + 1;
-      const mesNombre = MESES_NOMBRES[mIdx];
-      const progMes = Number(toNum(totalRow[progEneCol + mIdx]).toFixed(2));
-      const devMes = Number(toNum(totalRow[devEneCol + mIdx]).toFixed(2));
-
-      const existing = await query(
-        'SELECT id, comprometido FROM presupuesto_mensual WHERE anio = $1 AND mes_numero = $2',
-        [anio, mesNum]
+  await withTransaction(async (client) => {
+    await client.query('DELETE FROM presupuesto_partidas WHERE anio = $1', [anio]);
+    for (const p of partidasLeidas) {
+      await client.query(
+        `INSERT INTO presupuesto_partidas
+          (anio, codigo_partida, partida, unidad, cantidad, costo_unitario, programado, devengado, girado, estado, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [anio, p.codigo_partida, p.partida, p.unidad, p.cantidad, p.costo_unitario, p.programado, p.devengado, p.girado, p.estado, userEmail]
       );
-
-      if (existing.rows.length > 0) {
-        const compActual = parseFloat(existing.rows[0].comprometido) || 0;
-        const compFinal = Math.max(compActual, devMes);
-        await query(
-          `UPDATE presupuesto_mensual
-           SET programado = $1, comprometido = $2, girado = $3, notas = $4, updated_at = CURRENT_TIMESTAMP, updated_by = $5
-           WHERE id = $6`,
-          [progMes, compFinal, devMes, 'Actualizado desde Matriz Quincenal (.xlsx)', userEmail, existing.rows[0].id]
-        );
-      } else {
-        await query(
-          `INSERT INTO presupuesto_mensual (anio, mes, mes_numero, programado, comprometido, girado, notas, updated_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [anio, mesNombre, mesNum, progMes, devMes, devMes, 'Importado desde Matriz Quincenal (.xlsx)', userEmail]
-        );
-      }
-      mesesActualizados++;
     }
-  }
+
+    if (totalRow) {
+      for (let mIdx = 0; mIdx < 12; mIdx++) {
+        const mesNum = mIdx + 1;
+        const mesNombre = MESES_NOMBRES[mIdx];
+        const progMes = Number(toNum(totalRow[progEneCol + mIdx]).toFixed(2));
+        const devMes = Number(toNum(totalRow[devEneCol + mIdx]).toFixed(2));
+
+        const existing = await client.query(
+          'SELECT id, comprometido FROM presupuesto_mensual WHERE anio = $1 AND mes_numero = $2',
+          [anio, mesNum]
+        );
+
+        if (existing.rows.length > 0) {
+          const compActual = parseFloat(existing.rows[0].comprometido) || 0;
+          const compFinal = Math.max(compActual, devMes);
+          await client.query(
+            `UPDATE presupuesto_mensual
+             SET programado = $1, comprometido = $2, girado = $3, notas = $4, updated_at = CURRENT_TIMESTAMP, updated_by = $5
+             WHERE id = $6`,
+            [progMes, compFinal, devMes, 'Actualizado desde Matriz Quincenal (.xlsx)', userEmail, existing.rows[0].id]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO presupuesto_mensual (anio, mes, mes_numero, programado, comprometido, girado, notas, updated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [anio, mesNombre, mesNum, progMes, devMes, devMes, 'Importado desde Matriz Quincenal (.xlsx)', userEmail]
+          );
+        }
+        mesesActualizados++;
+      }
+    }
+  });
 
   const resumen = await getEjecucionPresupuestal(anio);
 

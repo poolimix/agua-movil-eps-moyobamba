@@ -11,7 +11,7 @@ router.post('/', verifyToken, requireRole(['ADMIN', 'SUPERVISOR']), cisternasCon
 router.put('/:id', verifyToken, requireRole(['ADMIN', 'SUPERVISOR']), cisternasController.updateCisterna);
 router.patch('/:id/ubicacion', cisternasController.updateUbicacionGps);
 router.get('/volvo/status', cisternasController.getVolvoIntegrationStatus);
-router.get('/volvo/sync', cisternasController.triggerVolvoSync);
+router.get('/volvo/sync', verifyToken, requireRole(['ADMIN', 'SUPERVISOR']), cisternasController.triggerVolvoSync);
 router.post('/volvo/sync', verifyToken, requireRole(['ADMIN', 'SUPERVISOR']), cisternasController.triggerVolvoSync);
 router.delete('/:id', verifyToken, requireRole(['ADMIN']), cisternasController.deleteCisterna);
 

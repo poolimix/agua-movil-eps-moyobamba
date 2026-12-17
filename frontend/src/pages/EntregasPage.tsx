@@ -86,16 +86,6 @@ export default function EntregasPage() {
       const res = await api.get('/entregas');
       const rawRows: any[] = Array.isArray(res.data) ? res.data : res.data?.data || [];
 
-      // Limpiar silenciosamente cualquier registro huérfano sin beneficiario generado por pruebas
-      const orphans = rawRows.filter(
-        (r) => !r.beneficiario_id && String(r.local_id || '').startsWith('gen-')
-      );
-      if (orphans.length > 0) {
-        for (const o of orphans) {
-          api.delete(`/entregas/${o.id}`).catch(() => {});
-        }
-      }
-
       const validRows = rawRows
         .filter((r) => !(!r.beneficiario_id && String(r.local_id || '').startsWith('gen-')))
         .map((r) => {

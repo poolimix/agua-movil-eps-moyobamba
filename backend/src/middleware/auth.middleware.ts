@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { auth as firebaseAuth } from '../config/firebase';
+import { query } from '../db';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'EPS_MOYOBAMBA_SECRET_KEY_2026';
 
@@ -38,16 +39,31 @@ export const verifyToken = async (req: Request, res: Response, next: NextFunctio
     req.user = decoded;
     return next();
   } catch (jwtErr) {
-    // 2. Si falla JWT interno, intentar validar con Firebase Admin
+    // 2. Si falla JWT interno, intentar validar con Firebase Admin + verificar usuario ACTIVO en PostgreSQL
     if (firebaseAuth) {
       try {
         const decodedFirebase = await firebaseAuth.verifyIdToken(token);
-        req.user = {
-          email: decodedFirebase.email || '',
-          nombres: decodedFirebase.name || 'Usuario Google',
-          rol: (decodedFirebase as any).rol || 'OPERADOR_CAMPO',
-        };
-        return next();
+        const fbEmail = (decodedFirebase.email || '').trim().toLowerCase();
+        if (fbEmail) {
+          const dbRes = await query(
+            `SELECT COALESCE(u.id, p.id) as id, p.id as personal_id, COALESCE(u.rol, p.tipo_personal) as rol, COALESCE(u.estado, p.estado) as estado, COALESCE(u.nombres, CONCAT(p.nombres, ' ', p.apellidos)) as nombres
+             FROM usuarios u
+             FULL OUTER JOIN personal_operativo p ON LOWER(TRIM(p.email)) = LOWER(TRIM(u.email))
+             WHERE LOWER(TRIM(COALESCE(u.email, p.email))) = $1 LIMIT 1`,
+            [fbEmail]
+          );
+          if (dbRes.rows.length > 0 && dbRes.rows[0].estado === 'ACTIVO') {
+            const dbUser = dbRes.rows[0];
+            req.user = {
+              id: dbUser.id,
+              personal_id: dbUser.personal_id,
+              email: fbEmail,
+              nombres: dbUser.nombres || decodedFirebase.name || 'Usuario',
+              rol: (dbUser.rol === 'AYUDANTE' ? 'GESTOR_ENTREGA' : dbUser.rol) || 'OPERADOR_CAMPO',
+            };
+            return next();
+          }
+        }
       } catch (fbErr) {
         // Ambas validaciones fallaron
       }

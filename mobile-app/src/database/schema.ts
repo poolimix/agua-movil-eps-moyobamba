@@ -133,6 +133,9 @@ export const initDatabase = async () => {
 
   // Safe migrations for existing SQLite databases on device
   const migrations = [
+    `CREATE INDEX IF NOT EXISTS idx_entregas_fecha_asig ON entregas_agua (fecha_asignada);`,
+    `CREATE INDEX IF NOT EXISTS idx_entregas_sync_status ON entregas_agua (sincronizado, sync_status);`,
+    `CREATE INDEX IF NOT EXISTS idx_entregas_benef ON entregas_agua (beneficiario_id);`,
     `CREATE TABLE IF NOT EXISTS vales_consumo (
       id INTEGER PRIMARY KEY NOT NULL,
       codigo_unico TEXT UNIQUE NOT NULL,

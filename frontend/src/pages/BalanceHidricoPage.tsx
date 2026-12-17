@@ -40,8 +40,14 @@ interface BalanceProgramacion {
 }
 
 export default function BalanceHidricoPage() {
-  const [fechaInicio, setFechaInicio] = useState('2026-08-01');
-  const [fechaFin, setFechaFin] = useState('2026-09-30');
+  const [fechaInicio, setFechaInicio] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [fechaFin, setFechaFin] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
   const [cisternaId, setCisternaId] = useState('');
   const [cisternasList, setCisternasList] = useState<any[]>([]);
   const [data, setData] = useState<any>(null);

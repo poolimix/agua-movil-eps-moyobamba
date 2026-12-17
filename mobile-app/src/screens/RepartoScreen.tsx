@@ -698,9 +698,10 @@ export default function RepartoScreen({ user, onLogout }: RepartoScreenProps) {
       let mergedList: any[] = [...localDelDia];
 
       try {
-        // Consultar últimas 1000 entregas sin ?fecha= para evitar el error 500 de casteo de timestamp en PostgreSQL
-        // y permitir reconciliación inmediata en producción
-        const res = await fetch(`${BACKEND_URL}/entregas?limit=1000`);
+        // Consultar entregas filtradas estrictamente por la fecha seleccionada (evita truncamiento con >1000 entregas)
+        const sessionRow = (await db.getFirstAsync('SELECT token FROM sesion_usuario LIMIT 1').catch(() => null)) as any;
+        const authHdrs: Record<string, string> = sessionRow?.token ? { Authorization: `Bearer ${sessionRow.token}` } : {};
+        const res = await fetch(`${BACKEND_URL}/entregas?fecha=${encodeURIComponent(fIso)}`, { headers: authHdrs });
         if (res.ok) {
           const json = await res.json();
           const serverRows: any[] = Array.isArray(json) ? json : (json.data || []);

@@ -64,8 +64,8 @@ interface FotoItem {
 
 
 export default function InformesOficialesPage() {
-  const [mes, setMes] = useState('08');
-  const [anio, setAnio] = useState('2026');
+  const [mes, setMes] = useState(() => String(new Date().getMonth() + 1).padStart(2, '0'));
+  const [anio, setAnio] = useState(() => String(new Date().getFullYear()));
   const [activeTab, setActiveTab] = useState<'cuadro7' | 'cuadro1' | 'cuadro8' | 'cuadro6' | 'fotos' | 'presupuesto'>('cuadro7');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);

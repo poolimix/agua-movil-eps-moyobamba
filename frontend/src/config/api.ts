@@ -8,6 +8,7 @@ export const API_BASE_URL =
 
 export const api = axios.create({
   baseURL: `${API_BASE_URL}/api/v1`,
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -32,8 +33,13 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      console.warn('Sesión no autorizada o expirada (401).');
+    if (error.response?.status === 401 && typeof window !== 'undefined') {
+      const publicPaths = ['/publico', '/portal-publico', '/monitoreo', '/public/dashboard', '/login'];
+      const isPublic = publicPaths.some((p) => window.location.pathname.startsWith(p));
+      if (!isPublic && localStorage.getItem('token')) {
+        console.warn('Sesión expirada o no autorizada (401). Cerrando sesión...');
+        window.dispatchEvent(new CustomEvent('aguatrack:unauthorized'));
+      }
     }
     return Promise.reject(error);
   }

@@ -29,6 +29,7 @@ interface CalidadHistoricoItem {
 export default function DashboardPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
   const [selectedCisternaPlaca, setSelectedCisternaPlaca] = useState<string | null>(null);
@@ -54,14 +55,16 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!autoRefresh) return;
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       fetchStats(false);
-    }, 15000); // 15 segundos en tiempo real
+    }, 15000); // 15 segundos en tiempo real (pausado en segundo plano)
     return () => clearInterval(interval);
   }, [autoRefresh, startDate, endDate, anioFiscal]);
 
   const fetchStats = async (showLoadingState = true, overrideStart?: string, overrideEnd?: string, overrideAnio?: number) => {
     try {
       if (showLoadingState) setLoading(true);
+      setFetchError(null);
       const sDate = overrideStart !== undefined ? overrideStart : startDate;
       const eDate = overrideEnd !== undefined ? overrideEnd : endDate;
       const targetAnio = overrideAnio !== undefined ? overrideAnio : anioFiscal;
@@ -78,8 +81,9 @@ export default function DashboardPage() {
       const res = await api.get(endpoint);
       setData(res.data);
       setLastUpdated(new Date());
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching dashboard data:', err);
+      setFetchError(err?.response?.data?.message || 'No se pudo conectar con el servidor para actualizar los indicadores.');
     } finally {
       if (showLoadingState) setLoading(false);
     }
@@ -239,13 +243,13 @@ export default function DashboardPage() {
 
   const vales = data?.vales || { total_vales: 0, entregados: 0, pendientes: 0, tasa_canje: 0 };
   const calidad = data?.calidad || {
-    promedio_cloro_ppm: 1.55,
-    promedio_turbiedad_ntu: 1.48,
-    conformes: 4,
-    total_controles: 5,
-    cumplimiento_pct: 80
+    promedio_cloro_ppm: 0,
+    promedio_turbiedad_ntu: 0,
+    conformes: 0,
+    total_controles: 0,
+    cumplimiento_pct: 0
   };
-  const flota = data?.flota || { total: 3, operativas: 2, capacidad_total_litros: 45000, cisternas: [] };
+  const flota = data?.flota || { total: 0, operativas: 0, capacidad_total_litros: 0, cisternas: [] };
   const cisternasUbicaciones = data?.cisternas_ubicaciones || flota.cisternas || [];
   const tendencia: TendenciaItem[] = data?.tendencia || [];
   const calidadHistorico: CalidadHistoricoItem[] = data?.calidadHistorico || [];
@@ -526,6 +530,20 @@ export default function DashboardPage() {
               </button>
             </div>
           </section>
+        )}
+
+        {/* ERROR BANNER SI FALLA LA CONEXIÓN AL SERVIDOR */}
+        {fetchError && (
+          <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: '10px 16px', marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, color: '#991b1b', fontSize: 13 }}>
+            <span>⚠️ {fetchError}</span>
+            <button
+              type="button"
+              onClick={() => fetchStats(true)}
+              style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 12px', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}
+            >
+              Reintentar
+            </button>
+          </div>
         )}
 
         {/* EXECUTIVE ANALYTICS SHOWCASE: COMPARATIVA DE BARRAS, ANILLOS CONCÉNTRICOS Y MICRO-GRÁFICOS */}

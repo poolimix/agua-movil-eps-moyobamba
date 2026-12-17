@@ -11,6 +11,8 @@ if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif']);
+
 // Multer Storage Configuration
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -18,20 +20,24 @@ const storage = multer.diskStorage({
   },
   filename: (req, file, cb) => {
     const localId = req.body.localId || req.body.local_id || 'sync';
-    const ext = path.extname(file.originalname) || '.jpg';
-    const safeName = `entrega-${localId.replace(/[^a-zA-Z0-9_-]/g, '')}-${Date.now()}${ext}`;
+    const rawExt = (path.extname(file.originalname) || '.jpg').toLowerCase();
+    const safeExt = ALLOWED_IMAGE_EXTS.has(rawExt) ? rawExt : '.jpg';
+    const safeName = `entrega-${String(localId).replace(/[^a-zA-Z0-9_-]/g, '')}-${Date.now()}${safeExt}`;
     cb(null, safeName);
   },
 });
 
 const fileFilter = (req: Request, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
-  // Aceptar cualquier imagen (algunos Android envían image/heic, image/jpg o application/octet-stream).
-  // Una foto con formato raro NUNCA debe impedir que se guarde la entrega.
   const mime = String(file.mimetype || '').toLowerCase();
-  if (mime.startsWith('image/') || mime === 'application/octet-stream') {
+  const rawExt = (path.extname(file.originalname) || '').toLowerCase();
+  // Rechazar explícitamente SVG/HTML/JS para evitar Stored XSS en /uploads
+  if (mime.includes('svg') || mime.includes('html') || mime.includes('javascript') || ['.svg', '.html', '.htm', '.js'].includes(rawExt)) {
+    return cb(null, false);
+  }
+  if (mime.startsWith('image/') || (mime === 'application/octet-stream' && (!rawExt || ALLOWED_IMAGE_EXTS.has(rawExt)))) {
     cb(null, true);
   } else {
-    cb(null, false); // se ignora el archivo, pero la entrega se guarda igual
+    cb(null, false); // se ignora el archivo no válido, pero la entrega se guarda igual
   }
 };
 

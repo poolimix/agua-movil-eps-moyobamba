@@ -4,7 +4,18 @@ import * as beneficiariosController from '../controllers/beneficiarios.controlle
 import { verifyToken, requireRole } from '../middleware/auth.middleware';
 
 const router = Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = file.originalname.toLowerCase();
+    if (ext.endsWith('.xlsx') || ext.endsWith('.xls') || ext.endsWith('.csv')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Solo se permiten archivos Excel (.xlsx, .xls, .csv).'));
+    }
+  },
+});
 
 router.get('/', beneficiariosController.getAllBeneficiarios);
 router.get('/export-excel', beneficiariosController.exportarBeneficiariosExcel);

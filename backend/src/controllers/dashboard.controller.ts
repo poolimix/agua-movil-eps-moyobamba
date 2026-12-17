@@ -397,7 +397,12 @@ export const getStats = async (req: Request, res: Response) => {
         ORDER BY e.fecha_hora DESC
         LIMIT 10
       `, paramsEntregas);
-      ultimasEntregas = ultEntRes.rows;
+      const hasAuthHeader = Boolean(req.headers.authorization && req.headers.authorization.startsWith('Bearer '));
+      ultimasEntregas = ultEntRes.rows.map((r: any) => ({
+        ...r,
+        // Proteger PII (DNI) en consultas públicas sin autenticación
+        dni: hasAuthHeader ? r.dni : (r.dni && r.dni.length >= 4 ? `****${r.dni.slice(-4)}` : '****'),
+      }));
     } catch (e) {
       console.warn('Ultimas entregas query error:', e);
     }
@@ -420,7 +425,7 @@ export const getStats = async (req: Request, res: Response) => {
           COALESCE(b.num_miembros * ${config.dotacion_semanal_por_habitante}, 1750) as meta_semanal_lts,
           COALESCE(SUM(e.litros_entregados), 0) as entregado_lts
         FROM beneficiarios b
-        LEFT JOIN entregas_agua e ON e.beneficiario_id = b.id AND (e.fecha_hora >= NOW() - INTERVAL '7 days' OR e.fecha_hora IS NOT NULL)
+        LEFT JOIN entregas_agua e ON e.beneficiario_id = b.id AND e.fecha_hora >= NOW() - INTERVAL '7 days'
         GROUP BY b.id, b.num_miembros
       `);
 

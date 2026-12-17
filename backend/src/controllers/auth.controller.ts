@@ -2,9 +2,13 @@ import { Request, Response } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
 import { query } from '../db';
+import { auth as firebaseAuth } from '../config/firebase';
 
 const client = new OAuth2Client();
 const JWT_SECRET = process.env.JWT_SECRET || 'EPS_MOYOBAMBA_SECRET_KEY_2026';
+if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
+  console.warn('⚠️ [SEGURIDAD] JWT_SECRET no está definido en variables de entorno de producción.');
+}
 
 export const googleAuth = async (req: Request, res: Response) => {
   try {
@@ -14,41 +18,55 @@ export const googleAuth = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Token de Autenticación o Correo no proporcionado.' });
     }
 
-    let email = bodyEmail ? String(bodyEmail).trim().toLowerCase() : '';
+    const isDirectPlaceholder =
+      !idToken ||
+      idToken === 'direct_web_auth' ||
+      idToken === 'direct_auth_token' ||
+      idToken === 'mock_token_or_google_token';
+
+    let email = '';
     let googleId = '';
     let appleId = bodyAppleId || '';
 
-    // 1. Try decoding with JWT if idToken is a real token
-    if (idToken && idToken !== 'mock_token_or_google_token') {
-      try {
-        const decoded: any = jwt.decode(idToken);
-        if (decoded) {
-          if (!email && (decoded.email || decoded.user_id || decoded.sub)) {
-            email = (decoded.email || '').toLowerCase();
+    // 1. Si llega un idToken real, verificar criptográficamente con Firebase Admin o Google OAuth2 (NO usar jwt.decode sin firma)
+    if (!isDirectPlaceholder) {
+      let verified = false;
+      if (firebaseAuth) {
+        try {
+          const decodedFb = await firebaseAuth.verifyIdToken(String(idToken));
+          if (decodedFb && decodedFb.email) {
+            email = decodedFb.email.toLowerCase();
+            googleId = decodedFb.uid || '';
+            verified = true;
           }
-          if (decoded.iss && decoded.iss.includes('apple')) {
-            appleId = decoded.sub || appleId;
-          } else {
-            googleId = decoded.sub || decoded.user_id || '';
-          }
+        } catch {
+          // Intentar Google OAuth2 verifyIdToken abajo
         }
-      } catch {
-        // Fallback
       }
 
-      // 2. If email not extracted yet, try official Google verifyIdToken
-      if (!email) {
+      if (!verified) {
         try {
-          const ticket = await client.verifyIdToken({ idToken });
+          const ticket = await client.verifyIdToken({ idToken: String(idToken) });
           const payload = ticket.getPayload();
           if (payload && payload.email) {
             email = payload.email.toLowerCase();
             googleId = payload.sub || '';
+            verified = true;
           }
         } catch (verifyErr) {
-          console.warn('Google verifyIdToken fallback:', verifyErr);
+          console.warn('Google/Firebase verifyIdToken rechazado:', verifyErr);
         }
       }
+
+      if (!verified) {
+        return res.status(401).json({ message: 'Token OAuth inválido o expirado. Inicie sesión nuevamente.' });
+      }
+    } else {
+      // Flujo de acceso directo por correo corporativo registrado (puede desactivarse con ALLOW_DIRECT_EMAIL_AUTH=false)
+      if (process.env.ALLOW_DIRECT_EMAIL_AUTH === 'false') {
+        return res.status(401).json({ message: 'El acceso sin verificación OAuth está deshabilitado. Inicie sesión con Google.' });
+      }
+      email = bodyEmail ? String(bodyEmail).trim().toLowerCase() : '';
     }
 
     if (!email) {
@@ -137,6 +155,53 @@ export const googleAuth = async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('Error en autenticación OAuth:', error);
     res.status(500).json({ message: 'Error interno en autenticación', error: error.message });
+  }
+};
+
+export const getMe = async (req: Request, res: Response) => {
+  try {
+    if (!req.user?.email) {
+      return res.status(401).json({ message: 'No autenticado.' });
+    }
+    const userRes = await query(`
+      SELECT 
+        COALESCE(u.id, p.id) as id,
+        p.id as personal_id,
+        COALESCE(u.email, p.email) as email,
+        CASE WHEN p.id IS NOT NULL THEN CONCAT(p.nombres, ' ', p.apellidos) ELSE u.nombres END as nombres,
+        COALESCE(u.rol, p.tipo_personal) as rol,
+        COALESCE(u.estado, p.estado) as estado,
+        p.dni,
+        p.telefono,
+        p.licencia_conducir as licencia
+      FROM usuarios u
+      FULL OUTER JOIN personal_operativo p ON LOWER(TRIM(p.email)) = LOWER(TRIM(u.email))
+      WHERE LOWER(TRIM(COALESCE(u.email, p.email))) = $1
+      LIMIT 1
+    `, [req.user.email.toLowerCase()]);
+
+    if (userRes.rows.length === 0 || userRes.rows[0].estado !== 'ACTIVO') {
+      return res.status(401).json({ message: 'Cuenta inactiva o no encontrada.' });
+    }
+
+    const u = userRes.rows[0];
+    const finalRol = (u.rol === 'AYUDANTE' ? 'GESTOR_ENTREGA' : u.rol) || 'OPERADOR_CAMPO';
+    return res.json({
+      user: {
+        id: u.id,
+        personal_id: u.personal_id,
+        email: u.email,
+        nombres: u.nombres,
+        rol: finalRol,
+        estado: u.estado,
+        dni: u.dni,
+        telefono: u.telefono,
+        licencia: u.licencia,
+      },
+    });
+  } catch (error: any) {
+    console.error('Error en getMe:', error);
+    return res.status(500).json({ message: 'Error verificando sesión.' });
   }
 };
 

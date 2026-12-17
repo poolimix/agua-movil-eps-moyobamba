@@ -77,6 +77,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await signOut(auth);
         }
       } else {
+        // Si no hay sesión Firebase pero sí hay JWT guardado (acceso directo por correo), validarlo con /auth/me
+        const storedToken = localStorage.getItem('token');
+        if (storedToken) {
+          try {
+            const meRes = await api.get('/auth/me');
+            if (meRes.data?.user) {
+              setToken(storedToken);
+              setUser(meRes.data.user);
+              setLoading(false);
+              return;
+            }
+          } catch {
+            // Token inválido o expirado -> limpiar
+          }
+        }
         setUser(null);
         setToken(null);
         localStorage.removeItem('token');
@@ -85,7 +100,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
     });
 
-    return unsubscribe;
+    const handleUnauthorized = () => {
+      localStorage.removeItem('token');
+      setToken(null);
+      setUser(null);
+      signOut(auth).catch(() => {});
+    };
+
+    window.addEventListener('aguatrack:unauthorized', handleUnauthorized);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('aguatrack:unauthorized', handleUnauthorized);
+    };
   }, []);
 
   const loginWithEmailDirect = async (emailText: string, appleId?: string) => {

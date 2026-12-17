@@ -91,6 +91,16 @@ export const autoRecoverPendingSync = async (): Promise<{ recoveredCount: number
  * 1. Purgar de SQLite las entregas locales que estaban marcadas como sincronizadas pero que fueron eliminadas en la Web.
  * 2. Si se eliminó algo en la web, se borra de SQLite para que el total del celular coincida 100% con la web.
  */
+const getMobileAuthHeaders = async (db: any): Promise<Record<string, string>> => {
+  try {
+    const row = (await db.getFirstAsync('SELECT token FROM sesion_usuario LIMIT 1')) as any;
+    if (row?.token) {
+      return { Authorization: `Bearer ${row.token}` };
+    }
+  } catch (_) {}
+  return {};
+};
+
 export const reconcileServerEntregas = async (
   targetFecha?: string
 ): Promise<{ deletedCount: number; message: string }> => {
@@ -101,15 +111,29 @@ export const reconcileServerEntregas = async (
     }
 
     const db = await getDatabase();
+    const authHeaders = await getMobileAuthHeaders(db);
 
-    // Consultamos las últimas 1000 entregas del servidor sin el parámetro ?fecha=
-    // para evitar el error 500 de casteo de timestamp en PostgreSQL y conciliar toda la semana/mes
-    const res = await fetchWithTimeout(`${BACKEND_URL}/entregas?limit=1000`, {}, 12000);
+    // Si hay fecha específica, consultar SOLO esa fecha (evita truncamiento con >1000 entregas en servidor)
+    const url = targetFecha
+      ? `${BACKEND_URL}/entregas?fecha=${encodeURIComponent(targetFecha.slice(0, 10))}`
+      : `${BACKEND_URL}/entregas?limit=1000`;
+    const res = await fetchWithTimeout(url, { headers: authHeaders }, 12000);
     if (!res.ok) return { deletedCount: 0, message: 'Error de respuesta del servidor' };
 
     const json = await res.json();
     const serverRows: any[] = Array.isArray(json) ? json : (json.data || []);
     if (!Array.isArray(serverRows)) return { deletedCount: 0, message: 'Formato inválido de servidor' };
+
+    // Calcular fecha mínima cubierta por el servidor cuando no se filtró por fecha exacta
+    let minServerFecha = '';
+    if (!targetFecha && serverRows.length >= 1000) {
+      for (const s of serverRows) {
+        const sf = String(s.fecha_asignada || s.fecha_captura || s.fecha_hora || '').slice(0, 10);
+        if (sf && (!minServerFecha || sf < minServerFecha)) {
+          minServerFecha = sf;
+        }
+      }
+    }
 
     const serverLocalIds = new Set(
       serverRows.map((s: any) => String(s.local_id || '').trim()).filter(Boolean)
@@ -139,6 +163,10 @@ export const reconcileServerEntregas = async (
       const isSynced = Number(item.sincronizado) === 1 || item.sync_status === 'SYNCED';
       const localKey = String(item.local_id || '').trim();
       const sFecha = String(item.fecha_asignada || item.fecha_captura || item.fecha_hora || '').slice(0, 10);
+      // Nunca purgar entregas anteriores a la ventana devuelta por el servidor (evita pérdida de datos históricos)
+      if (!targetFecha && minServerFecha && sFecha && sFecha < minServerFecha) {
+        continue;
+      }
       const benefDateKey = `b-${item.beneficiario_id}-${sFecha}`;
 
       let existsOnServer = false;
@@ -176,8 +204,8 @@ export const reconcileServerEntregas = async (
 let isSyncInProgress = false;
 
 export const syncData = async (manualRetry = false): Promise<{ success: boolean; syncedCount: number; message: string }> => {
-  if (isSyncInProgress && !manualRetry) {
-    return { success: true, syncedCount: 0, message: 'Sincronización en curso en segundo plano.' };
+  if (isSyncInProgress) {
+    return { success: true, syncedCount: 0, message: 'Sincronización ya en curso en segundo plano.' };
   }
   isSyncInProgress = true;
   try {
@@ -242,13 +270,14 @@ export const syncData = async (manualRetry = false): Promise<{ success: boolean;
 
     let successCount = 0;
     let syncedCalidadCount = 0;
+    const syncAuthHeaders = await getMobileAuthHeaders(db);
 
     // 1. Sincronizar controles de calidad pendientes (Offline -> Online)
     for (const cal of pendingCalidad) {
       try {
         const resCal = await fetchWithTimeout(`${BACKEND_URL}/calidad/calidad`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...syncAuthHeaders },
           body: JSON.stringify({
             local_id: `cal-movil-${cal.id}-${cal.fecha_hora || ''}`,
             programacion_id: cal.programacion_id || 1,
@@ -360,6 +389,7 @@ export const syncData = async (manualRetry = false): Promise<{ success: boolean;
           body: formData,
           headers: {
             'Accept': 'application/json',
+            ...syncAuthHeaders,
           },
         }, 28000).catch(() => null);
 
@@ -404,7 +434,7 @@ export const syncData = async (manualRetry = false): Promise<{ success: boolean;
           response = await fetchWithTimeout(`${BACKEND_URL}/sync/upload-delivery`, {
             method: 'POST',
             body: fallbackForm,
-            headers: { 'Accept': 'application/json' },
+            headers: { 'Accept': 'application/json', ...syncAuthHeaders },
           }, 25000).catch(() => null);
         }
 

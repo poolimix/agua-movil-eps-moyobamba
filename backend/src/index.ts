@@ -1,5 +1,7 @@
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import path from 'path';
 import authRoutes from './routes/auth.routes';
@@ -31,38 +33,88 @@ dotenv.config();
 const app = express();
 const port = process.env.PORT || 3000;
 
-// Configuración flexible de CORS para producción y desarrollo
-const allowedOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim())
-  : '*';
+// Configuración segura de CORS (evita wildcard '*' con credentials: true)
+const defaultOrigins = [
+  'https://aguatrack.com',
+  'https://www.aguatrack.com',
+  'http://localhost:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:5173',
+];
+const configuredOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean)
+  : defaultOrigins;
+
+app.set('trust proxy', 1);
+
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: false, // Frontend SPA y mapas Leaflet servidos por Nginx
+  })
+);
 
 app.use(
   cors({
-    origin: allowedOrigins,
+    origin: (origin, callback) => {
+      // Permitir apps móviles / herramientas sin Origin o orígenes en lista blanca
+      if (!origin || configuredOrigins.includes('*') || configuredOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   })
 );
 
-// HTTP Security Headers (Defense-in-depth, OWASP & Apple/Google compliance)
+// Rate limiting contra fuerza bruta en autenticación y abuso de API
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Demasiados intentos de autenticación. Intente nuevamente en 15 minutos.' },
+});
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Límite de peticiones excedido. Intente nuevamente en unos minutos.' },
+});
+
+// HTTP Security Headers complementarios
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=*, geolocation=*, microphone=()');
   next();
 });
 
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
-// Serve static uploads con resolución inteligente a WEBP y compatibilidad hacia atrás
-const uploadsDir = path.join(process.cwd(), 'uploads');
+// Serve static uploads con protección anti Path-Traversal y resolución inteligente a WEBP
+const uploadsDir = path.resolve(process.cwd(), 'uploads');
+const ALLOWED_UPLOAD_EXT = /\.(webp|jpe?g|png|gif|pdf)$/i;
 
 app.use('/uploads', (req, res, next) => {
-  // Extraer ruta relativa limpia sin query strings
-  const reqCleanPath = decodeURIComponent(req.path.split('?')[0]);
-  const diskPath = path.join(uploadsDir, reqCleanPath);
+  let reqCleanPath = '';
+  try {
+    reqCleanPath = decodeURIComponent(req.path.split('?')[0]);
+  } catch {
+    return res.status(400).send('Ruta inválida');
+  }
+
+  // Bloquear Path Traversal y archivos peligrosos (.html, .svg, .js, etc.)
+  const diskPath = path.resolve(uploadsDir, `.${reqCleanPath.startsWith('/') ? reqCleanPath : `/${reqCleanPath}`}`);
+  if (!diskPath.startsWith(uploadsDir + path.sep) && diskPath !== uploadsDir) {
+    return res.status(403).send('Acceso denegado');
+  }
+  if (!ALLOWED_UPLOAD_EXT.test(diskPath)) {
+    return res.status(403).send('Tipo de archivo no permitido');
+  }
 
   // Si se solicita un archivo con extensión .jpg, .jpeg o .png
   if (/\.(jpe?g|png)$/i.test(reqCleanPath)) {
@@ -130,7 +182,8 @@ app.get('/health', healthHandler);
 app.get('/api/v1/health', healthHandler);
 
 // API Routes
-app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/auth', authLimiter, authRoutes);
+app.use('/api/v1', apiLimiter);
 app.use('/api/v1/dashboard', dashboardRoutes);
 app.use('/api/v1/beneficiarios', beneficiariosRoutes);
 app.use('/api/v1/entregas', entregasRoutes);
@@ -151,16 +204,36 @@ app.get('/', (req, res) => {
   res.send('Agua Móvil API is running - EPS Moyobamba');
 });
 
-const server = app.listen(port, () => {
-  console.log(`🚀 Servidor ejecutándose en el puerto ${port} [Modo: ${process.env.NODE_ENV || 'development'}]`);
-  bootstrapSchema();
-  bootstrapSuperAdmin();
-  migrateExistingImagesToWebp();
-
-  // Iniciar sincronización de Volvo Connect si está habilitado
-  const syncInterval = parseInt(process.env.VOLVO_CONNECT_SYNC_INTERVAL_MS || '120000', 10);
-  volvoConnectService.startBackgroundSync(syncInterval);
+// Manejador global de errores (evita fuga de stack traces o detalles internos de PostgreSQL)
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('Unhandled API error:', err);
+  const status = err?.status || err?.statusCode || 500;
+  res.status(status).json({
+    message: status >= 500 ? 'Error interno del servidor.' : (err?.message || 'Solicitud inválida.'),
+  });
 });
+
+let server: ReturnType<typeof app.listen>;
+
+const startServer = async () => {
+  try {
+    await bootstrapSchema();
+    await bootstrapSuperAdmin();
+  } catch (bootErr) {
+    console.error('Error en inicialización de esquema:', bootErr);
+  }
+
+  server = app.listen(port, () => {
+    console.log(`🚀 Servidor ejecutándose en el puerto ${port} [Modo: ${process.env.NODE_ENV || 'development'}]`);
+    migrateExistingImagesToWebp();
+
+    // Iniciar sincronización de Volvo Connect si está habilitado
+    const syncInterval = parseInt(process.env.VOLVO_CONNECT_SYNC_INTERVAL_MS || '120000', 10);
+    volvoConnectService.startBackgroundSync(syncInterval);
+  });
+};
+
+startServer();
 
 // Cierre elegante (Graceful Shutdown) para PM2 y contenedores Docker
 const handleShutdown = async (signal: string) => {
