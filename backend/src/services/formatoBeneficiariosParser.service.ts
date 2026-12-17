@@ -285,8 +285,13 @@ export const parsearFormatoBeneficiariosExcel = (
         if (up === 'DNI' || up.startsWith('DNI')) foundDni = c;
         if (up.includes('AGUA OTORGADA')) {
           const prevUp = String(row[c - 1] || '').toUpperCase();
+          // En algunos bloques (ej. Los Eucaliptos), la cabecera "N° de habitantes" quedó vacía en las columnas 03-04..15-16,
+          // pero la columna izquierda (c - 1) sigue siendo la de habitantes y lleva el encabezado de días ("03-04", etc.)
+          const hasHabLeft =
+            prevUp.includes('HABITANTE') ||
+            (c - 1 > foundJefe && (prevUp === '' || !prevUp.includes('AGUA')));
           foundAgua.push({
-            colHab: prevUp.includes('HABITANTE') ? c - 1 : -1,
+            colHab: hasHabLeft ? c - 1 : -1,
             colAgua: c,
           });
         }
