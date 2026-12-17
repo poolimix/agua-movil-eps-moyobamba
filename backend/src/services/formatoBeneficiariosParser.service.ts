@@ -82,7 +82,13 @@ const detectarPeriodo = (
     const m1 = parseInt(rangeMatch[2], 10);
     const d2 = parseInt(rangeMatch[3], 10);
     if (m1 >= 1 && m1 <= 12 && d1 >= 1 && d1 <= 31 && d2 >= d1 && d2 <= 31) {
-      return { anio, mes: m1, rangoDias: [d1, d2] };
+      if (entregas.length === 0) {
+    throw new Error(
+      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
+    );
+  }
+
+  return { anio, mes: m1, rangoDias: [d1, d2] };
     }
   }
 
@@ -93,7 +99,13 @@ const detectarPeriodo = (
     const m = parseInt(singleDateMatch[2], 10);
     const y = parseInt(singleDateMatch[3], 10);
     if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      return { anio: y, mes: m, diaUnico: d };
+      if (entregas.length === 0) {
+    throw new Error(
+      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
+    );
+  }
+
+  return { anio: y, mes: m, diaUnico: d };
     }
   }
 
@@ -115,13 +127,25 @@ const detectarPeriodo = (
   const fnameClean = fname.replace(/[_\-.]+/g, ' ');
   for (const [rx, m] of monthTokens) {
     if (rx.test(fnameClean)) {
-      return { anio, mes: m };
+      if (entregas.length === 0) {
+    throw new Error(
+      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
+    );
+  }
+
+  return { anio, mes: m };
     }
   }
 
   // 4. Fallback por nombre de hoja
   if (sname.includes('ANEXO 2')) {
-    return { anio, mes: 8, diaUnico: 31 };
+    if (entregas.length === 0) {
+    throw new Error(
+      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
+    );
+  }
+
+  return { anio, mes: 8, diaUnico: 31 };
   }
 
   // 5. Fallback por filas resumen al pie de la hoja
@@ -140,10 +164,22 @@ const detectarPeriodo = (
       if (!txt) continue;
       for (const [label, m] of summaryMonthMap) {
         if (txt === label || txt.includes(`DE ${label.slice(0, 3)}`)) {
-          return { anio, mes: m };
+          if (entregas.length === 0) {
+    throw new Error(
+      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
+    );
+  }
+
+  return { anio, mes: m };
         }
       }
     }
+  }
+
+  if (entregas.length === 0) {
+    throw new Error(
+      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
+    );
   }
 
   return { anio, mes: new Date().getMonth() + 1 };
@@ -163,6 +199,33 @@ export const parsearFormatoBeneficiariosExcel = (
   const wb = xlsx.read(buffer, { type: 'buffer' });
   if (!wb.SheetNames || wb.SheetNames.length === 0) {
     throw new Error('El archivo Excel no contiene hojas válidas.');
+  }
+
+  // Detectar primero si es la Matriz del Convenio PNSU o Facturación por Sector (no formato de beneficiarios)
+  const firstSheetGrid: any[][] = xlsx.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }) as any[][];
+  const firstSheetSample = firstSheetGrid
+    .slice(0, 18)
+    .flat()
+    .map((x) =>
+      String(x || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+    )
+    .join(' ');
+  if (firstSheetSample.includes('INDICADOR: VOLUMEN DE AGUA') || firstSheetSample.includes('EJECUCION PRESUPUESTAL')) {
+    throw new Error(
+      `El archivo "${originalName}" es la Matriz del Convenio PNSU. Súbelo en el módulo "Presupuesto ➔ Importar Matriz Quincenal" (no en Entregas por Beneficiario).`
+    );
+  }
+  if (
+    !firstSheetSample.includes('FORMATO DE ENTREGA') &&
+    firstSheetSample.includes('DISTRIBUCI') &&
+    firstSheetSample.includes('SECTORES')
+  ) {
+    throw new Error(
+      `El archivo "${originalName}" es el resumen por sector (Facturación). Súbelo en la pestaña "📊 Por Sector (Facturación)".`
+    );
   }
 
   // Buscar en TODAS las hojas del libro aquella que contenga "FORMATO DE ENTREGA DE AGUA" (o "JEFE DE FAMILIA")
@@ -210,25 +273,8 @@ export const parsearFormatoBeneficiariosExcel = (
   }
 
   if (hits.length === 0) {
-    // Verificar si el usuario subió otro tipo de Excel (ej. Matriz PNSU o Facturación) para darle una guía clara
-    const firstGrid: any[][] = xlsx.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }) as any[][];
-    const sampleText = firstGrid
-      .slice(0, 15)
-      .flat()
-      .map((x) => String(x || '').toUpperCase())
-      .join(' ');
-    if (sampleText.includes('INDICADOR: VOLUMEN DE AGUA') || sampleText.includes('EJECUCION PRESUPUESTAL')) {
-      throw new Error(
-        `Este archivo ("${originalName}") es la Matriz del Convenio PNSU. Súbelo en el módulo "Presupuesto ➔ Importar Matriz Quincenal".`
-      );
-    }
-    if (sampleText.includes('DISTRIBUCI') && sampleText.includes('SECTORES')) {
-      throw new Error(
-        `Este archivo ("${originalName}") es el consolidado por sector (Facturación). Súbelo en la pestaña "📊 Por Sector (Facturación)".`
-      );
-    }
     throw new Error(
-      `No se encontró el formato de entrega por beneficiario en ninguna hoja del archivo "${originalName}" (hojas revisadas: ${wb.SheetNames.join(', ')}).`
+      `No se encontró el formato de entrega por beneficiario en ninguna hoja del archivo "${originalName}" (hojas: ${wb.SheetNames.join(', ')}).`
     );
   }
 
@@ -516,6 +562,12 @@ export const parsearFormatoBeneficiariosExcel = (
   if (hasDayPairColumns) formatoDetectado = 'VOL_QUINCENAL';
   else if (detected.rangoDias || (opts?.diaInicio && opts?.diaFin && opts.diaFin > opts.diaInicio)) {
     formatoDetectado = 'VOL_RANGO_DIAS';
+  }
+
+  if (entregas.length === 0) {
+    throw new Error(
+      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
+    );
   }
 
   return {
