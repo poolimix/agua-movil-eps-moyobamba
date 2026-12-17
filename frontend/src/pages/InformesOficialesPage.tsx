@@ -63,10 +63,22 @@ interface FotoItem {
 
 
 
+interface CalendarioDiaItem {
+  fecha: string;
+  dia: number;
+  total_litros: number;
+  total_m3: number;
+  total_entregas: number;
+  familias_atendidas: number;
+  sectores: Array<{ sector: string; litros: number; m3: number; familias: number; entregas: number }>;
+}
+
 export default function InformesOficialesPage() {
   const [mes, setMes] = useState(() => String(new Date().getMonth() + 1).padStart(2, '0'));
   const [anio, setAnio] = useState(() => String(new Date().getFullYear()));
   const [activeTab, setActiveTab] = useState<'cuadro7' | 'cuadro1' | 'cuadro8' | 'cuadro6' | 'fotos' | 'presupuesto'>('cuadro7');
+  const [cuadro7View, setCuadro7View] = useState<'calendario' | 'tabla'>('calendario');
+  const [selectedCalDia, setSelectedCalDia] = useState<number | null>(null);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [selectedPhotoModal, setSelectedPhotoModal] = useState<string | null>(null);
@@ -91,6 +103,8 @@ export default function InformesOficialesPage() {
       setLoading(true);
       const res = await api.get(`/informes/mensual?mes=${mes}&anio=${anio}`);
       setData(res.data);
+      const calArr: CalendarioDiaItem[] = res.data?.calendario_diario || [];
+      setSelectedCalDia(calArr.length > 0 ? calArr[calArr.length - 1].dia : null);
     } catch (error) {
       console.error('Error cargando informe oficial:', error);
     } finally {
@@ -278,13 +292,247 @@ export default function InformesOficialesPage() {
             </div>
           ) : (
             <>
-              {/* TAB 1: CUADRO N° 7 */}
-              {activeTab === 'cuadro7' && (
+              {/* TAB 1: CUADRO N° 7 — CALENDARIO MENSUAL Y TABLA SEMANAL */}
+              {activeTab === 'cuadro7' && (() => {
+                const calDiario: CalendarioDiaItem[] = data?.calendario_diario || [];
+                const calByDay = new Map<number, CalendarioDiaItem>();
+                for (const item of calDiario) calByDay.set(item.dia, item);
+
+                const anioNum = parseInt(anio, 10) || 2026;
+                const mesNum = parseInt(mes, 10) || 1;
+                const daysInMonth = new Date(anioNum, mesNum, 0).getDate();
+                const firstDayIdx = (new Date(anioNum, mesNum - 1, 1).getDay() + 6) % 7; // Lun=0..Dom=6
+                const diasActivos = calDiario.length;
+                const promedioDiarioM3 = diasActivos > 0 ? Number((resumen.total_m3_distribuidos / diasActivos).toFixed(2)) : 0;
+                const maxDiaObj = calDiario.reduce<CalendarioDiaItem | null>(
+                  (best, cur) => (!best || cur.total_m3 > best.total_m3 ? cur : best),
+                  null
+                );
+                const selectedDayObj = selectedCalDia ? calByDay.get(selectedCalDia) || null : null;
+
+                return (
                 <div className="table-official-wrapper">
-                  <div className="official-table-header">
+                  <div className="official-table-header" style={{ flexWrap: 'wrap', gap: 10 }}>
                     <h3>Agua entregada a la población objetivo en el mes (m³)</h3>
-                    <span className="period-tag">MES DE {nombreMesSeleccionado} {anio}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: 3, borderRadius: 9, border: '1px solid #e2e8f0' }}>
+                        <button
+                          type="button"
+                          onClick={() => setCuadro7View('calendario')}
+                          style={{
+                            padding: '5px 11px',
+                            border: 'none',
+                            borderRadius: 7,
+                            fontSize: 12,
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            background: cuadro7View === 'calendario' ? '#0284c7' : 'transparent',
+                            color: cuadro7View === 'calendario' ? '#fff' : '#475569',
+                          }}
+                        >
+                          📅 Calendario
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCuadro7View('tabla')}
+                          style={{
+                            padding: '5px 11px',
+                            border: 'none',
+                            borderRadius: 7,
+                            fontSize: 12,
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            background: cuadro7View === 'tabla' ? '#0284c7' : 'transparent',
+                            color: cuadro7View === 'tabla' ? '#fff' : '#475569',
+                          }}
+                        >
+                          📋 Tabla Semanal
+                        </button>
+                      </div>
+                      <span className="period-tag">MES DE {nombreMesSeleccionado} {anio}</span>
+                    </div>
                   </div>
+
+                  {cuadro7View === 'calendario' ? (
+                    <div style={{ padding: '4px 2px' }}>
+                      {/* Resumen superior del calendario */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 10, marginBottom: 14 }}>
+                        <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 10, padding: '9px 12px' }}>
+                          <div style={{ fontSize: 10.5, fontWeight: 700, color: '#0369a1', textTransform: 'uppercase' }}>Total del Mes</div>
+                          <div style={{ fontSize: 18, fontWeight: 900, color: '#0f172a' }}>{resumen.total_m3_distribuidos.toFixed(2)} m³</div>
+                        </div>
+                        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: '9px 12px' }}>
+                          <div style={{ fontSize: 10.5, fontWeight: 700, color: '#15803d', textTransform: 'uppercase' }}>Días con Entrega</div>
+                          <div style={{ fontSize: 18, fontWeight: 900, color: '#166534' }}>{diasActivos} / {daysInMonth} días</div>
+                        </div>
+                        <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 10, padding: '9px 12px' }}>
+                          <div style={{ fontSize: 10.5, fontWeight: 700, color: '#7e22ce', textTransform: 'uppercase' }}>Promedio Diario</div>
+                          <div style={{ fontSize: 18, fontWeight: 900, color: '#581c87' }}>{promedioDiarioM3.toFixed(2)} m³/día</div>
+                        </div>
+                        <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10, padding: '9px 12px' }}>
+                          <div style={{ fontSize: 10.5, fontWeight: 700, color: '#b45309', textTransform: 'uppercase' }}>Día Mayor Volumen</div>
+                          <div style={{ fontSize: 16, fontWeight: 900, color: '#92400e' }}>
+                            {maxDiaObj ? `Día ${maxDiaObj.dia} (${maxDiaObj.total_m3.toFixed(2)} m³)` : '—'}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Cabecera días de la semana */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6, marginBottom: 6 }}>
+                        {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((dLabel) => (
+                          <div
+                            key={dLabel}
+                            style={{
+                              textAlign: 'center',
+                              fontSize: 11.5,
+                              fontWeight: 800,
+                              color: '#475569',
+                              background: '#f8fafc',
+                              padding: '6px 4px',
+                              borderRadius: 6,
+                              border: '1px solid #e2e8f0',
+                            }}
+                          >
+                            {dLabel}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Grilla Calendario del Mes */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6 }}>
+                        {Array.from({ length: firstDayIdx }).map((_, idx) => (
+                          <div key={`blank-${idx}`} style={{ minHeight: 74, borderRadius: 10, background: '#f8fafc', opacity: 0.45 }} />
+                        ))}
+
+                        {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((dayNum) => {
+                          const info = calByDay.get(dayNum);
+                          const isSelected = selectedCalDia === dayNum;
+                          const hasData = Boolean(info && info.total_m3 > 0);
+                          const intensityBg = !hasData
+                            ? '#ffffff'
+                            : info!.total_m3 >= 20
+                            ? '#dcfce7'
+                            : info!.total_m3 >= 10
+                            ? '#e0f2fe'
+                            : '#fef9c3';
+                          const intensityBorder = isSelected
+                            ? '#0284c7'
+                            : hasData
+                            ? info!.total_m3 >= 20
+                              ? '#86efac'
+                              : '#7dd3fc'
+                            : '#e2e8f0';
+
+                          return (
+                            <button
+                              key={dayNum}
+                              type="button"
+                              onClick={() => setSelectedCalDia(dayNum)}
+                              style={{
+                                minHeight: 76,
+                                padding: '6px 7px',
+                                borderRadius: 10,
+                                border: isSelected ? `2px solid ${intensityBorder}` : `1px solid ${intensityBorder}`,
+                                background: intensityBg,
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                justifyContent: 'space-between',
+                                boxShadow: isSelected ? '0 0 0 3px rgba(2,132,199,0.18)' : 'none',
+                                transition: 'transform 0.12s ease',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                                <span style={{ fontSize: 12.5, fontWeight: 900, color: hasData ? '#0f172a' : '#94a3b8' }}>
+                                  {dayNum}
+                                </span>
+                                {hasData && (
+                                  <span style={{ fontSize: 9.5, fontWeight: 800, color: '#0369a1', background: 'rgba(255,255,255,0.85)', padding: '1px 5px', borderRadius: 999 }}>
+                                    {info!.sectores.length} sec.
+                                  </span>
+                                )}
+                              </div>
+                              {hasData ? (
+                                <div>
+                                  <div style={{ fontSize: 13.5, fontWeight: 900, color: '#0369a1', lineHeight: 1.15 }}>
+                                    {info!.total_m3.toFixed(2)} m³
+                                  </div>
+                                  <div style={{ fontSize: 10, fontWeight: 700, color: '#334155', marginTop: 2 }}>
+                                    {info!.familias_atendidas} fam.
+                                  </div>
+                                </div>
+                              ) : (
+                                <span style={{ fontSize: 10, color: '#cbd5e1', fontWeight: 600 }}>Sin entrega</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Panel de Detalle del Día Seleccionado */}
+                      {selectedCalDia !== null && (
+                        <div
+                          style={{
+                            marginTop: 14,
+                            background: '#f8fafc',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: 12,
+                            padding: 14,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                            <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
+                              📍 Detalle del {String(selectedCalDia).padStart(2, '0')}/{mes}/{anio}
+                            </strong>
+                            {selectedDayObj && (
+                              <span style={{ fontSize: 12, fontWeight: 800, color: '#0369a1', background: '#e0f2fe', padding: '3px 10px', borderRadius: 999 }}>
+                                Total: {selectedDayObj.total_m3.toFixed(2)} m³ ({selectedDayObj.total_litros.toLocaleString('es-PE')} L) • {selectedDayObj.familias_atendidas} familias
+                              </span>
+                            )}
+                          </div>
+
+                          {!selectedDayObj || selectedDayObj.sectores.length === 0 ? (
+                            <div style={{ fontSize: 12.5, color: '#64748b', fontStyle: 'italic' }}>
+                              No se registraron entregas de agua este día.
+                            </div>
+                          ) : (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+                              {selectedDayObj.sectores.map((sec) => {
+                                const pctDia = selectedDayObj.total_m3 > 0 ? Math.round((sec.m3 / selectedDayObj.total_m3) * 100) : 0;
+                                return (
+                                  <div
+                                    key={sec.sector}
+                                    style={{
+                                      background: '#ffffff',
+                                      border: '1px solid #e2e8f0',
+                                      borderRadius: 9,
+                                      padding: '9px 11px',
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <div>
+                                      <div style={{ fontWeight: 800, fontSize: 12, color: '#0f172a' }}>{sec.sector}</div>
+                                      <div style={{ fontSize: 11, color: '#64748b' }}>
+                                        {sec.familias} familias • {pctDia}% del día
+                                      </div>
+                                    </div>
+                                    <div style={{ textAlign: 'right' }}>
+                                      <div style={{ fontWeight: 900, fontSize: 13.5, color: '#0284c7' }}>{sec.m3.toFixed(2)} m³</div>
+                                      <div style={{ fontSize: 10.5, color: '#475569' }}>{sec.litros.toLocaleString('es-PE')} L</div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
                   <table className="official-table">
                     <thead>
                       <tr>
@@ -364,8 +612,10 @@ export default function InformesOficialesPage() {
                       </tr>
                     </tfoot>
                   </table>
+                  )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* TAB 2: CUADRO N° 1 */}
               {activeTab === 'cuadro1' && (

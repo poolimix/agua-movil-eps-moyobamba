@@ -17,22 +17,31 @@ async function fetchInformeData(mesParam: string, anioParam: string) {
   const fechaInicio = `${anioParam}-${mesParam}-01 00:00:00`;
   const ultDia = new Date(parseInt(anioParam, 10), parseInt(mesParam, 10), 0).getDate();
   const fechaFin = `${anioParam}-${mesParam}-${ultDia} 23:59:59`;
+  const fechaInicioIso = `${anioParam}-${mesParam}-01`;
+  const fechaFinIso = `${anioParam}-${mesParam}-${String(ultDia).padStart(2, '0')}`;
+  const deliveryDateExprE = `COALESCE(NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(e.fecha_hora, 'YYYY-MM-DD'))`;
 
-  // 1. CUADRO N° 1: Población beneficiaria atendida en el mes
+  // 1. CUADRO N° 1: Población beneficiaria atendida en el mes (por familias distintas, sin multiplicar por días)
   const cuadro1Res = await query(`
-    SELECT 
+    SELECT
       'San Martín' as departamento,
       'Moyobamba' as provincia,
       'Moyobamba' as distrito,
-      COALESCE(b.sector_aahh, b.sector, 'Sol de Indañe') as sector_ruta,
-      COUNT(DISTINCT b.id) as total_familias,
-      COALESCE(SUM(b.num_miembros), 0) as cantidad_personas
-    FROM entregas_agua e
-    JOIN beneficiarios b ON e.beneficiario_id = b.id
-    WHERE e.fecha_hora >= $1 AND e.fecha_hora <= $2
-    GROUP BY COALESCE(b.sector_aahh, b.sector, 'Sol de Indañe')
+      sector_ruta,
+      COUNT(*) as total_familias,
+      COALESCE(SUM(num_miembros), 0) as cantidad_personas
+    FROM (
+      SELECT DISTINCT
+        b.id,
+        COALESCE(b.sector_aahh, b.sector, 'Sol de Indañe') as sector_ruta,
+        GREATEST(1, COALESCE(b.num_miembros, 1))::int as num_miembros
+      FROM entregas_agua e
+      JOIN beneficiarios b ON e.beneficiario_id = b.id
+      WHERE ${deliveryDateExprE} >= $1 AND ${deliveryDateExprE} <= $2
+    ) distinct_bens
+    GROUP BY sector_ruta
     ORDER BY sector_ruta ASC
-  `, [fechaInicio, fechaFin]);
+  `, [fechaInicioIso, fechaFinIso]);
 
   // 2. CUADRO N° 6: Actividades en Cisternas
   const cuadro6Res = await query(`
@@ -62,19 +71,80 @@ async function fetchInformeData(mesParam: string, anioParam: string) {
       'Moyobamba' as distrito,
       'Moyobamba' as provincia,
       ROUND(COALESCE(s.meta_semanal_litros * 4 / 1000.0, 50.0)::numeric, 2) as meta_mes_m3,
-      ROUND((COALESCE(SUM(CASE WHEN EXTRACT(DAY FROM e.fecha_hora) BETWEEN 1 AND 7 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s1_m3,
-      ROUND((COALESCE(SUM(CASE WHEN EXTRACT(DAY FROM e.fecha_hora) BETWEEN 8 AND 14 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s2_m3,
-      ROUND((COALESCE(SUM(CASE WHEN EXTRACT(DAY FROM e.fecha_hora) BETWEEN 15 AND 21 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s3_m3,
-      ROUND((COALESCE(SUM(CASE WHEN EXTRACT(DAY FROM e.fecha_hora) BETWEEN 22 AND 28 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s4_m3,
-      ROUND((COALESCE(SUM(CASE WHEN EXTRACT(DAY FROM e.fecha_hora) >= 29 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s5_m3,
+      ROUND((COALESCE(SUM(CASE WHEN CAST(SUBSTRING(${deliveryDateExprE} FROM 9 FOR 2) AS INT) BETWEEN 1 AND 7 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s1_m3,
+      ROUND((COALESCE(SUM(CASE WHEN CAST(SUBSTRING(${deliveryDateExprE} FROM 9 FOR 2) AS INT) BETWEEN 8 AND 14 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s2_m3,
+      ROUND((COALESCE(SUM(CASE WHEN CAST(SUBSTRING(${deliveryDateExprE} FROM 9 FOR 2) AS INT) BETWEEN 15 AND 21 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s3_m3,
+      ROUND((COALESCE(SUM(CASE WHEN CAST(SUBSTRING(${deliveryDateExprE} FROM 9 FOR 2) AS INT) BETWEEN 22 AND 28 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s4_m3,
+      ROUND((COALESCE(SUM(CASE WHEN CAST(SUBSTRING(${deliveryDateExprE} FROM 9 FOR 2) AS INT) >= 29 THEN e.litros_entregados ELSE 0 END), 0) / 1000.0)::numeric, 2) as s5_m3,
       ROUND((COALESCE(SUM(e.litros_entregados), 0) / 1000.0)::numeric, 2) as total_mes_m3
     FROM entregas_agua e
     JOIN beneficiarios b ON e.beneficiario_id = b.id
     LEFT JOIN sectores s ON s.nombre = COALESCE(b.sector_aahh, b.sector)
-    WHERE e.fecha_hora >= $1 AND e.fecha_hora <= $2
+    WHERE ${deliveryDateExprE} >= $1 AND ${deliveryDateExprE} <= $2
     GROUP BY COALESCE(b.sector_aahh, b.sector, 'Sol de Indañe'), s.meta_semanal_litros
     ORDER BY sector_ruta ASC
-  `, [fechaInicio, fechaFin]);
+  `, [fechaInicioIso, fechaFinIso]);
+
+  // 3b. Calendario Diario por Fecha y Sector para vista de calendario mensual
+  const calDiarioRes = await query(`
+    SELECT
+      ${deliveryDateExprE} as fecha_iso,
+      COALESCE(b.sector_aahh, b.sector, 'Sol de Indañe') as sector_ruta,
+      COALESCE(SUM(e.litros_entregados), 0) as litros,
+      COUNT(e.id) as entregas,
+      COUNT(DISTINCT e.beneficiario_id) as familias
+    FROM entregas_agua e
+    JOIN beneficiarios b ON e.beneficiario_id = b.id
+    WHERE ${deliveryDateExprE} >= $1 AND ${deliveryDateExprE} <= $2
+    GROUP BY 1, 2
+    ORDER BY 1 ASC, 2 ASC
+  `, [fechaInicioIso, fechaFinIso]);
+
+  const calMap = new Map<
+    string,
+    {
+      fecha: string;
+      dia: number;
+      total_litros: number;
+      total_m3: number;
+      total_entregas: number;
+      familias_atendidas: number;
+      sectores: Array<{ sector: string; litros: number; m3: number; familias: number; entregas: number }>;
+    }
+  >();
+
+  for (const r of calDiarioRes.rows) {
+    const f = String(r.fecha_iso || '').slice(0, 10);
+    if (!f) continue;
+    const dia = parseInt(f.slice(8, 10), 10) || 1;
+    const lts = parseFloat(r.litros) || 0;
+    const ent = parseInt(r.entregas, 10) || 0;
+    const fam = parseInt(r.familias, 10) || 0;
+    if (!calMap.has(f)) {
+      calMap.set(f, {
+        fecha: f,
+        dia,
+        total_litros: 0,
+        total_m3: 0,
+        total_entregas: 0,
+        familias_atendidas: 0,
+        sectores: [],
+      });
+    }
+    const entry = calMap.get(f)!;
+    entry.total_litros = Number((entry.total_litros + lts).toFixed(2));
+    entry.total_m3 = Number((entry.total_litros / 1000).toFixed(2));
+    entry.total_entregas += ent;
+    entry.familias_atendidas += fam;
+    entry.sectores.push({
+      sector: r.sector_ruta,
+      litros: Number(lts.toFixed(2)),
+      m3: Number((lts / 1000).toFixed(2)),
+      familias: fam,
+      entregas: ent,
+    });
+  }
+  const calendarioDiario = Array.from(calMap.values()).sort((a, b) => a.dia - b.dia);
 
   // 4. CUADRO N° 8: Registro de Medición de Cloro Residual
   const cuadro8Res = await query(`
@@ -130,6 +200,7 @@ async function fetchInformeData(mesParam: string, anioParam: string) {
     cuadro1: cuadro1Res.rows,
     cuadro6: cuadro6Res.rows,
     cuadro7: cuadro7Res.rows,
+    calendarioDiario,
     cuadro8: cuadro8Res.rows,
     panelFotos: panelFotosRes.rows,
   };
@@ -172,6 +243,7 @@ export const getInformeMensual = async (req: Request, res: Response) => {
       cuadro1_poblacion_beneficiaria: info.cuadro1,
       cuadro6_actividades_cisternas: info.cuadro6,
       cuadro7_agua_repartida_semanal: info.cuadro7,
+      calendario_diario: info.calendarioDiario,
       cuadro8_registro_cloro: info.cuadro8,
       panel_fotografico: info.panelFotos,
       ejecucion_presupuestal: await getEjecucionPresupuestal(parseInt(anioParam, 10) || 2026),
