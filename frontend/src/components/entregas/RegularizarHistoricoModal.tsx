@@ -113,6 +113,7 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
   const [benTotalArchivoM3, setBenTotalArchivoM3] = useState<number>(0);
   const [benCrearFaltantes, setBenCrearFaltantes] = useState<boolean>(true);
   const [benReemplazarHistorico, setBenReemplazarHistorico] = useState<boolean>(true);
+  const [benConciliarExistentes, setBenConciliarExistentes] = useState<boolean>(true);
 
   // Lotes importados (para revertir)
   const [lotes, setLotes] = useState<LoteImportado[]>([]);
@@ -377,12 +378,8 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
       setBenFaltantes(res.data?.beneficiariosFaltantes || []);
       setBenDias(fetchedDias);
 
-      // Seleccionar por defecto todos los días que aún no cubren al menos el 80% del volumen del Excel con entregas reales
-      const initSel = new Set<string>();
-      for (const d of fetchedDias) {
-        if (d.yaRegistradoRealM3 < d.totalExcelM3 * 0.8) initSel.add(d.fecha);
-      }
-      setBenSelectedFechas(initSel);
+      // Seleccionar todos los días del archivo por defecto (las entregas con foto conservan su foto intacta y solo ajustan litros)
+      setBenSelectedFechas(new Set(fetchedDias.map((d) => d.fecha)));
     } catch (err: any) {
       dialogAlert({
         title: 'Error leyendo formato Excel',
@@ -456,6 +453,7 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
         diasSeleccionados,
         crearFaltantes: benCrearFaltantes,
         reemplazarHistorico: benReemplazarHistorico,
+        conciliarExistentes: benConciliarExistentes,
       });
 
       const creados: Array<{ nombre: string; dni: string; sector: string }> =
@@ -863,14 +861,24 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
 
                   {/* Opciones de seguridad y selección */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#334155', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={benReemplazarHistorico}
-                        onChange={(e) => setBenReemplazarHistorico(e.target.checked)}
-                      />
-                      Reemplazar regularización global anterior (IMP-HIST) de los días marcados
-                    </label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#065f46', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={benConciliarExistentes}
+                          onChange={(e) => setBenConciliarExistentes(e.target.checked)}
+                        />
+                        📸 Conciliar entregas existentes (actualiza solo el volumen y conserva intactas las fotos)
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#334155', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={benReemplazarHistorico}
+                          onChange={(e) => setBenReemplazarHistorico(e.target.checked)}
+                        />
+                        Reemplazar importaciones anteriores sin foto (IMP-HIST) de los días marcados
+                      </label>
+                    </div>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button
                         type="button"

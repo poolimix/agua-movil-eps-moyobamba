@@ -634,9 +634,11 @@ export const getStats = async (req: Request, res: Response) => {
     const startMonthNum = isManualDateFilter && effectiveStart ? parseInt(effectiveStart.slice(5, 7), 10) : 1;
     const endMonthNum = isManualDateFilter && effectiveEnd ? parseInt(effectiveEnd.slice(5, 7), 10) : 12;
 
-    // Mostrar únicamente los meses donde se entregó agua (y dentro del rango de fechas filtrado)
+    // Mostrar meses que tienen entregas de agua > 0 O ejecución presupuestal (devengado/girado > 0) dentro del rango
     const mesesFiltrados = ejecucionPresupuestoRaw.meses.filter((m) => {
-      if (!mesesConEntregasSet.has(m.mes_numero)) return false;
+      const tieneAgua = mesesConEntregasSet.has(m.mes_numero);
+      const tieneDevengado = (Number(m.girado) || 0) > 0 || (Number(m.comprometido) || 0) > 0;
+      if (!tieneAgua && !tieneDevengado) return false;
       if (isManualDateFilter) {
         if (m.mes_numero < startMonthNum || m.mes_numero > endMonthNum) return false;
       }

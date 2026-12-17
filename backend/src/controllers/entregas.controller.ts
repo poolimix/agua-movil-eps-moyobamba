@@ -2283,6 +2283,7 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
       diasSeleccionados = [],
       crearFaltantes = true,
       reemplazarHistorico = true,
+      conciliarExistentes = true,
     } = req.body || {};
 
     if (!Array.isArray(diasSeleccionados) || diasSeleccionados.length === 0) {
@@ -2325,6 +2326,7 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
         const delRes = await client.query(
           `DELETE FROM entregas_agua
            WHERE lote_deposito_id LIKE 'IMP-HIST-%'
+             AND (foto_url IS NULL OR TRIM(foto_url) = '')
              AND COALESCE(
                NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''),
                TO_CHAR(fecha_hora, 'YYYY-MM-DD')
@@ -2337,6 +2339,7 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
 
       const batchLoteId = `IMP-HIST-BEN-${Date.now()}`;
       let insertedCount = 0;
+      let updatedExistingCount = 0;
       let skippedCount = 0;
       let omittedMissingCount = 0;
       let totalLitrosInsertados = 0;
@@ -2359,6 +2362,7 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
           sectorBaseMin.set(sec, hh * 60 + mm);
         });
         const sectorCounter = new Map<string, number>();
+        const processedBenOnDay = new Set<number>();
 
         for (const ent of entregasDia) {
           const litros = Number(parseFloat(String(ent.litros || 0)).toFixed(2));
@@ -2368,6 +2372,7 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
           const nombreClean = String(ent.nombre || '').trim();
           const dniClean = normalizarDniClave(ent.dni);
           const nKey = normalizarNombreClave(nombreClean);
+          const hab = Math.max(1, parseInt(String(ent.habitantes || 1), 10) || 1);
 
           let benId: number | null = ent.beneficiarioId ? parseInt(String(ent.beneficiarioId), 10) : null;
           if (!benId && dniClean) {
@@ -2382,7 +2387,6 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
               omittedMissingCount++;
               continue;
             }
-            const hab = Math.max(1, parseInt(String(ent.habitantes || 1), 10) || 1);
             const dniToInsert =
               dniClean || `SD${String(hashStringDeterministic(`${nKey}|${secNorm}`)).slice(0, 8)}`;
             const parts = nombreClean.split(/\s+/).filter(Boolean);
@@ -2420,6 +2424,57 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
               sector: secNorm,
               habitantes: hab,
             });
+          } else if (hab > 0) {
+            // Sincronizar número de habitantes si el Excel trae un valor válido
+            await client.query(
+              `UPDATE beneficiarios SET num_miembros = $1 WHERE id = $2 AND (num_miembros IS NULL OR num_miembros <= 0)`,
+              [hab, benId]
+            );
+          }
+
+          // Si el beneficiario YA tiene una entrega ese mismo día (ej. entrega real con foto/firma),
+          // conciliar SOLO el monto de litros y preservar intacta la foto, firma y coordenadas.
+          if (conciliarExistentes) {
+            const exSameDay = await client.query(
+              `SELECT id, lote_deposito_id, foto_url
+               FROM entregas_agua
+               WHERE beneficiario_id = $1
+                 AND COALESCE(
+                   NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''),
+                   TO_CHAR(fecha_hora, 'YYYY-MM-DD')
+                 ) = $2
+               ORDER BY (CASE WHEN foto_url IS NOT NULL AND TRIM(foto_url) <> '' THEN 0 ELSE 1 END), id ASC`,
+              [benId, fechaIso]
+            );
+
+            if (exSameDay.rows.length > 0) {
+              const keepRow = exSameDay.rows[0];
+              if (processedBenOnDay.has(benId!)) {
+                // Acumular si el mismo DNI/beneficiario aparece dos veces en el Excel ese día
+                await client.query(
+                  `UPDATE entregas_agua
+                   SET litros_entregados = litros_entregados + $1,
+                       cuota_programada = cuota_programada + $1
+                   WHERE id = $2`,
+                  [litros, keepRow.id]
+                );
+              } else {
+                // Reemplazar monto exacto manteniendo foto_url, firma_url y fecha_hora intactas
+                await client.query(
+                  `UPDATE entregas_agua
+                   SET litros_entregados = $1,
+                       cuota_programada = $1,
+                       saldo_pendiente = 0,
+                       estado_entrega = 'COMPLETA'
+                   WHERE id = $2`,
+                  [litros, keepRow.id]
+                );
+                updatedExistingCount++;
+              }
+              processedBenOnDay.add(benId!);
+              totalLitrosInsertados += litros;
+              continue;
+            }
           }
 
           const localId = `imp-ben-${fechaIso}-${benId}`;
@@ -2429,7 +2484,6 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
           );
           if (ex.rows.length > 0) {
             if (ex.rows[0].lote_deposito_id === batchLoteId) {
-              // Mismo beneficiario/DNI apareció dos veces el mismo día en el Excel: acumular litros sin perder volumen
               await client.query(
                 `UPDATE entregas_agua
                  SET litros_entregados = litros_entregados + $1,
@@ -2441,6 +2495,7 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
             } else {
               skippedCount++;
             }
+            processedBenOnDay.add(benId!);
             continue;
           }
 
@@ -2479,6 +2534,7 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
             ]
           );
           insertedCount++;
+          processedBenOnDay.add(benId!);
           totalLitrosInsertados += litros;
         }
       }
@@ -2486,6 +2542,7 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
       return {
         batchLoteId,
         insertedCount,
+        updatedExistingCount,
         skippedCount,
         omittedMissingCount,
         replacedHistCount,
@@ -2496,23 +2553,28 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
 
     const creadosMsg =
       result.beneficiariosCreados.length > 0
-        ? ` Se crearon ${result.beneficiariosCreados.length} beneficiario(s) nuevo(s) en el padrón.`
+        ? ` Se crearon ${result.beneficiariosCreados.length} beneficiario(s) nuevo(s).`
+        : '';
+    const updMsg =
+      result.updatedExistingCount > 0
+        ? ` Se ajustó el volumen en ${result.updatedExistingCount} entrega(s) existente(s) conservando sus fotos intactas.`
         : '';
     const replaceMsg =
       result.replacedHistCount > 0
-        ? ` Se reemplazaron ${result.replacedHistCount} registros globales anteriores (IMP-HIST).`
+        ? ` Se reemplazaron ${result.replacedHistCount} registros importados anteriores.`
         : '';
 
     res.status(201).json({
       success: true,
       loteId: result.batchLoteId,
       insertedCount: result.insertedCount,
+      updatedExistingCount: result.updatedExistingCount,
       skippedCount: result.skippedCount,
       omittedMissingCount: result.omittedMissingCount,
       replacedHistCount: result.replacedHistCount,
       totalM3Insertados: result.totalM3Insertados,
       beneficiariosCreados: result.beneficiariosCreados,
-      message: `✅ Importación por beneficiario aplicada: ${result.insertedCount} entregas diarias (+${result.totalM3Insertados} m³).${creadosMsg}${replaceMsg} Lote reversible: ${result.batchLoteId}`,
+      message: `✅ Importación aplicada: ${result.insertedCount} nuevas entregas diarias (${result.totalM3Insertados} m³ totales).${updMsg}${creadosMsg}${replaceMsg} Lote reversible: ${result.batchLoteId}`,
     });
   } catch (error: any) {
     console.error('Error en aplicarRegularizacionFormatoBeneficiarios:', error);
