@@ -25,6 +25,8 @@ interface ExecutiveAnalyticsProps {
     volumenPromedioFamilia?: number;
     volumenPromedioPersona?: number;
     poblacionBeneficiada?: number;
+    metaPoblacionConvenio?: number;
+    avancePoblacionPct?: number;
     familiasAtendidas?: number;
     montoTotalSoles?: number;
     programacionesActivas?: number;
@@ -73,6 +75,13 @@ export const ExecutiveAnalyticsShowcase: React.FC<ExecutiveAnalyticsProps> = ({
   const volPromedio = Number(kpis.volumenPromedioFamilia ?? (kpis.entregasRealizadas ? Math.round(volRepartido / kpis.entregasRealizadas) : 0));
   const volPromedioPersona = Number(kpis.volumenPromedioPersona ?? (poblacionReal => poblacionReal > 0 ? Math.round(volRepartido / (poblacionReal * 7)) : 0)(Number(kpis.poblacionBeneficiada ?? kpis.totalPersonas ?? 0)));
   const poblacion = Number(kpis.poblacionBeneficiada ?? kpis.totalPersonas ?? 0);
+  const metaPoblacion = Number(kpis.metaPoblacionConvenio ?? 443);
+  const pctPoblacionConvenio =
+    kpis.avancePoblacionPct !== undefined
+      ? Number(kpis.avancePoblacionPct)
+      : metaPoblacion > 0
+      ? Math.round((poblacion / metaPoblacion) * 100)
+      : 0;
   const familias = Number(kpis.familiasAtendidas ?? kpis.entregasRealizadas ?? 0);
   const totalBeneficiarios = Number(kpis.totalBeneficiarios ?? 0);
   const monto = Number(kpis.montoTotalSoles ?? (volRepartido > 0 ? (volRepartido / 1000) * 39.13 : 0));
@@ -218,20 +227,20 @@ export const ExecutiveAnalyticsShowcase: React.FC<ExecutiveAnalyticsProps> = ({
           {/* Demographic Multi-progress mini bar */}
           <div className="microcard-comp-bar-section">
             <div className="comp-bar-labels">
-              <span>{familias} Familias Atendidas</span>
-              <span className="comp-bar-target">{pctCobertura}% Cobertura</span>
+              <span>Meta Convenio: {metaPoblacion} hab.</span>
+              <span className="comp-bar-target">{pctPoblacionConvenio}% Avance</span>
             </div>
             <div className="comp-bar-track">
               <div
                 className="comp-bar-fill comp-fill-purple"
-                style={{ width: `${Math.max(4, pctCobertura)}%` }}
+                style={{ width: `${Math.min(100, Math.max(4, pctPoblacionConvenio))}%` }}
               />
             </div>
           </div>
 
           <div className="microcard-footer">
-            <span className="microcard-foot-text">🏠 {familias} de {totalBeneficiarios} hogares</span>
-            <span className="microcard-badge badge-purple">Padrón PUB</span>
+            <span className="microcard-foot-text">🏠 {familias} de {totalBeneficiarios} hogares ({pctCobertura}%)</span>
+            <span className="microcard-badge badge-purple">Meta 443 hab.</span>
           </div>
         </div>
 

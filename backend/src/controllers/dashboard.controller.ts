@@ -594,9 +594,78 @@ export const getStats = async (req: Request, res: Response) => {
     // Meta oficial Convenio Meta 228 / PNSU del Año Fiscal seleccionado
     const matrizConfig = await getMatrizConvenioConfig(anioFiscal).catch(() => null);
     const metaConvenioTotalM3 = matrizConfig?.meta_convenio_m3 || 6777.90;
+    const metaPoblacionConvenio = 443;
+    const avancePoblacionPct =
+      metaPoblacionConvenio > 0
+        ? Math.round((poblacionBeneficiadaAtendida / metaPoblacionConvenio) * 100)
+        : 0;
     const totalM3 = Number((totalLitros / 1000).toFixed(2));
     const saldoConvenioM3 = Math.max(0, Number((metaConvenioTotalM3 - totalM3).toFixed(2)));
-    const avanceGlobalPct = Math.min(100, Math.round((totalM3 / metaConvenioTotalM3) * 100));
+    const avanceGlobalPct = Math.min(100, Number(((totalM3 / metaConvenioTotalM3) * 100).toFixed(1)));
+
+    // Avance real por Sector vs Meta Anual Convenio PNSU (Volumen m³ y Población Atendida Hab.)
+    const convenioSectoresBase = [
+      { key: 'SOL DE INDAÑE', nombre: 'AA.HH. Sol de Indañe', meta_m3: 2203.20, meta_hab: 144 },
+      { key: 'SANTIAGO 8 VALLES', nombre: 'Santiago de los 8 Valles', meta_m3: 1346.40, meta_hab: 88 },
+      { key: 'SAN BORJA', nombre: 'AA.HH. San Borja', meta_m3: 290.70, meta_hab: 19 },
+      { key: 'SAN LORENZO', nombre: 'AA.HH. San Lorenzo', meta_m3: 367.20, meta_hab: 24 },
+      { key: 'LOS EUCALIPTOS', nombre: 'URB. Los Eucaliptos', meta_m3: 1071.00, meta_hab: 70 },
+      { key: 'BRISAS DEL MAYO', nombre: 'URB. Las Brisas del Mayo', meta_m3: 1499.40, meta_hab: 98 },
+    ];
+    const normSecKey = (s: string) => {
+      const t = String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase();
+      if (t.includes('BRISA')) return 'BRISAS DEL MAYO';
+      if (t.includes('EUCALIPT')) return 'LOS EUCALIPTOS';
+      if (t.includes('INDANE') || t.includes('SOL')) return 'SOL DE INDAÑE';
+      if (t.includes('SANTIAGO') || t.includes('SANTIGO') || t.includes('8 VALLE')) return 'SANTIAGO 8 VALLES';
+      if (t.includes('BORJA')) return 'SAN BORJA';
+      if (t.includes('LORENZO')) return 'SAN LORENZO';
+      return 'OTROS';
+    };
+
+    const convBySec = new Map<string, { litros: number; hab: number; familias: number }>();
+    try {
+      const convSecRes = await query(`
+        SELECT
+          COALESCE(b.sector_aahh, b.sector, '') as sector_raw,
+          e.beneficiario_id,
+          COALESCE(b.num_miembros, 1)::int as num_miembros,
+          COALESCE(SUM(e.litros_entregados), 0) as litros
+        FROM entregas_agua e
+        INNER JOIN beneficiarios b ON e.beneficiario_id = b.id
+        ${entregasWhereE}
+        GROUP BY 1, 2, 3
+      `, paramsEntregas);
+
+      for (const r of convSecRes.rows) {
+        const k = normSecKey(r.sector_raw);
+        if (!convBySec.has(k)) convBySec.set(k, { litros: 0, hab: 0, familias: 0 });
+        const acc = convBySec.get(k)!;
+        acc.litros += parseFloat(r.litros) || 0;
+        acc.hab += parseInt(r.num_miembros, 10) || 1;
+        acc.familias += 1;
+      }
+    } catch (e) {
+      console.warn('Avance convenio sectores warning:', e);
+    }
+
+    const avanceConvenioSectores = convenioSectoresBase.map((s) => {
+      const cur = convBySec.get(s.key) || { litros: 0, hab: 0, familias: 0 };
+      const m3 = Number((cur.litros / 1000).toFixed(2));
+      return {
+        sector: s.nombre,
+        meta_m3: s.meta_m3,
+        entregado_m3: m3,
+        pct_volumen: s.meta_m3 > 0 ? Number(((m3 / s.meta_m3) * 100).toFixed(2)) : 0,
+        meta_hab: s.meta_hab,
+        atendidos_hab: cur.hab,
+        familias_atendidas: cur.familias,
+        pct_poblacion: s.meta_hab > 0 ? Math.round((cur.hab / s.meta_hab) * 100) : 0,
+      };
+    });
 
     // Tarifa operativa de referencia SUNASS / PNSU: S/ 39.13 por m³ distribuido en camión cisterna
     const tarifaRefM3 = 39.13;
@@ -698,6 +767,8 @@ export const getStats = async (req: Request, res: Response) => {
         volumenPromedioFamilia: volPromedioFamilia,
         volumenPromedioPersona: volPromedioPersona,
         poblacionBeneficiada: poblacionBeneficiadaAtendida,
+        metaPoblacionConvenio: metaPoblacionConvenio,
+        avancePoblacionPct: avancePoblacionPct,
         familiasAtendidas: familiasAtendidas,
         montoTotalSoles: montoTotalSoles,
         montoPorFamiliaSoles: montoPorFamiliaSoles,
@@ -736,6 +807,7 @@ export const getStats = async (req: Request, res: Response) => {
       sectores: sectoresData,
       sectores_semanal: sectoresSemanal,
       sectores_mensual: sectoresMensual,
+      avance_convenio_sectores: avanceConvenioSectores,
       metas_beneficiarios: metasBeneficiarios,
       objetivo_global: {
         meta_convenio_m3: metaConvenioTotalM3,

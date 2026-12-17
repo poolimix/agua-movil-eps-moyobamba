@@ -106,10 +106,22 @@ export const DEFAULT_PRESUPUESTO: EjecucionPresupuestal = {
   ]
 };
 
+export interface AvanceConvenioSector {
+  sector: string;
+  meta_m3: number;
+  entregado_m3: number;
+  pct_volumen: number;
+  meta_hab: number;
+  atendidos_hab: number;
+  familias_atendidas: number;
+  pct_poblacion: number;
+}
+
 interface Props {
   anio?: number;
   sectoresSemanal?: SectorItem[];
   sectoresMensual?: SectorItem[];
+  avanceConvenioSectores?: AvanceConvenioSector[];
   metasBeneficiarios?: MetasBeneficiarios;
   objetivoGlobal?: ObjetivoGlobal;
   programacionesAvance?: ProgramacionAvance[];
@@ -120,6 +132,7 @@ export default function AnalyticsMetasYProyecciones({
   anio = 2026,
   sectoresSemanal = [],
   sectoresMensual = [],
+  avanceConvenioSectores = [],
   metasBeneficiarios,
   objetivoGlobal,
   ejecucionPresupuestal
@@ -414,6 +427,92 @@ export default function AnalyticsMetasYProyecciones({
             </tbody>
           </table>
         </div>
+        {/* TABLA AVANCE CONVENIO PNSU POR SECTOR (VOLUMEN m³ + POBLACIÓN ATENDIDA Hab.) */}
+        {avanceConvenioSectores.length > 0 && (() => {
+          const sumMetaM3 = avanceConvenioSectores.reduce((a, s) => a + s.meta_m3, 0);
+          const sumEntM3 = avanceConvenioSectores.reduce((a, s) => a + s.entregado_m3, 0);
+          const sumPctVol = sumMetaM3 > 0 ? Number(((sumEntM3 / sumMetaM3) * 100).toFixed(1)) : 0;
+          const sumMetaHab = avanceConvenioSectores.reduce((a, s) => a + s.meta_hab, 0);
+          const sumAtendHab = avanceConvenioSectores.reduce((a, s) => a + s.atendidos_hab, 0);
+          const sumPctHab = sumMetaHab > 0 ? Math.round((sumAtendHab / sumMetaHab) * 100) : 0;
+
+          return (
+            <div style={{ marginTop: 18 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 800, color: '#0f172a' }}>
+                  📊 Avance Convenio PNSU {anio} por Sector (Volumen m³ y Población Atendida)
+                </h4>
+                <span style={{ fontSize: 11, fontWeight: 700, color: '#475569', background: '#f1f5f9', padding: '3px 9px', borderRadius: 999 }}>
+                  Meta: {sumMetaM3.toLocaleString('es-PE', { minimumFractionDigits: 2 })} m³ • {sumMetaHab} hab.
+                </span>
+              </div>
+              <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: 10 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                  <thead>
+                    <tr style={{ background: '#1e3a8a', color: '#ffffff', textAlign: 'left' }}>
+                      <th style={{ padding: '8px 10px' }}>SECTOR / ZONA</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>META (m³)</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>ENTREGADO (m³)</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'center' }}>% VOL.</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>META HAB.</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>ATENDIDOS</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'center' }}>% POB.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {avanceConvenioSectores.map((s) => (
+                      <tr key={s.sector} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '8px 10px', fontWeight: 700, color: '#0f172a' }}>{s.sector}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', color: '#64748b' }}>
+                          {s.meta_m3.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 800, color: '#0284c7' }}>
+                          {s.entregado_m3.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: 800, color: s.pct_volumen >= 25 ? '#059669' : '#475569' }}>
+                          {s.pct_volumen.toFixed(2)}%
+                        </td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', color: '#64748b' }}>{s.meta_hab}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 800, color: '#7c3aed' }}>
+                          {s.atendidos_hab}
+                        </td>
+                        <td style={{ padding: '8px 10px', textAlign: 'center' }}>
+                          <span
+                            style={{
+                              fontWeight: 800,
+                              fontSize: 11,
+                              padding: '2px 7px',
+                              borderRadius: 999,
+                              background: s.pct_poblacion >= 100 ? '#dcfce7' : s.pct_poblacion > 0 ? '#ede9fe' : '#f1f5f9',
+                              color: s.pct_poblacion >= 100 ? '#166534' : s.pct_poblacion > 0 ? '#6d28d9' : '#94a3b8',
+                            }}
+                          >
+                            {s.atendidos_hab > 0 ? `${s.pct_poblacion}%` : '-'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                    <tr style={{ background: '#f8fafc', fontWeight: 900, borderTop: '2px solid #cbd5e1' }}>
+                      <td style={{ padding: '9px 10px', color: '#0f172a' }}>TOTAL CONVENIO</td>
+                      <td style={{ padding: '9px 10px', textAlign: 'right', color: '#334155' }}>
+                        {sumMetaM3.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td style={{ padding: '9px 10px', textAlign: 'right', color: '#0369a1' }}>
+                        {sumEntM3.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td style={{ padding: '9px 10px', textAlign: 'center', color: '#059669' }}>{sumPctVol}%</td>
+                      <td style={{ padding: '9px 10px', textAlign: 'right', color: '#334155' }}>{sumMetaHab}</td>
+                      <td style={{ padding: '9px 10px', textAlign: 'right', color: '#6d28d9' }}>{sumAtendHab}</td>
+                      <td style={{ padding: '9px 10px', textAlign: 'center', color: sumPctHab >= 100 ? '#15803d' : '#6d28d9' }}>
+                        {sumPctHab}%
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
         </>
         )}
       </div>

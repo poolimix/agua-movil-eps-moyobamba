@@ -587,6 +587,7 @@ export default function DashboardPage() {
           anio={anioFiscal}
           sectoresSemanal={data?.sectores_semanal}
           sectoresMensual={data?.sectores_mensual}
+          avanceConvenioSectores={data?.avance_convenio_sectores}
           metasBeneficiarios={data?.metas_beneficiarios}
           objetivoGlobal={data?.objetivo_global}
           programacionesAvance={data?.programaciones_avance}
