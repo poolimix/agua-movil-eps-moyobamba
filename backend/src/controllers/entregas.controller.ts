@@ -2423,9 +2423,24 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
           }
 
           const localId = `imp-ben-${fechaIso}-${benId}`;
-          const ex = await client.query(`SELECT id FROM entregas_agua WHERE local_id = $1 LIMIT 1`, [localId]);
+          const ex = await client.query(
+            `SELECT id, lote_deposito_id FROM entregas_agua WHERE local_id = $1 LIMIT 1`,
+            [localId]
+          );
           if (ex.rows.length > 0) {
-            skippedCount++;
+            if (ex.rows[0].lote_deposito_id === batchLoteId) {
+              // Mismo beneficiario/DNI apareció dos veces el mismo día en el Excel: acumular litros sin perder volumen
+              await client.query(
+                `UPDATE entregas_agua
+                 SET litros_entregados = litros_entregados + $1,
+                     cuota_programada = cuota_programada + $1
+                 WHERE id = $2`,
+                [litros, ex.rows[0].id]
+              );
+              totalLitrosInsertados += litros;
+            } else {
+              skippedCount++;
+            }
             continue;
           }
 

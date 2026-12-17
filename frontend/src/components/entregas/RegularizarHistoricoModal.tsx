@@ -377,10 +377,10 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
       setBenFaltantes(res.data?.beneficiariosFaltantes || []);
       setBenDias(fetchedDias);
 
-      // Seleccionar por defecto todos los días que NO tienen entregas reales de campo
+      // Seleccionar por defecto todos los días que aún no cubren al menos el 80% del volumen del Excel con entregas reales
       const initSel = new Set<string>();
       for (const d of fetchedDias) {
-        if (!d.yaTieneEntregasReales) initSel.add(d.fecha);
+        if (d.yaRegistradoRealM3 < d.totalExcelM3 * 0.8) initSel.add(d.fecha);
       }
       setBenSelectedFechas(initSel);
     } catch (err: any) {
