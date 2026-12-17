@@ -17,6 +17,7 @@ router.post('/regularizar/preview-formato', verifyToken, uploadMemory.single('fi
 router.post('/regularizar/aplicar-formato', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.aplicarRegularizacionFormatoBeneficiarios);
 router.post('/regularizar/redistribuir-horarios', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.redistribuirHorariosRegularizacion);
 router.post('/regularizar/cuadrar-matriz', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.cuadrarEntregasConMatrizOficial);
+router.post('/regularizar/recalcular-por-habitantes', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.recalcularEntregasPorHabitantes);
 router.delete('/regularizar/lote/:loteId', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.revertirLoteRegularizacion);
 router.delete('/regularizar/dia/:fecha', verifyToken, requireRole(['SUPER_ADMIN', 'ADMIN', 'SUPERVISOR']), entregasController.revertirDiaRegularizacion);
 router.get('/:id/firma', entregasController.getFirmaEntrega);

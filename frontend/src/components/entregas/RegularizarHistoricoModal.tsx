@@ -318,6 +318,38 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
     }
   };
 
+  const handleRecalcularPorHabitantes = async () => {
+    const ok = await dialogConfirm({
+      title: '👥 Ajustar Distribución a 50 L/hab/día',
+      message:
+        'Se recalcularán las entregas grupales existentes (depósitos por sector y lotes diarios) proporcionalmente al N° de integrantes de cada familia (50 L por persona/día).\n\n• El volumen total de cada día, mes y sector se mantiene 100% EXACTO.\n• Todas las fotos y firmas quedan intactas.\n\n¿Ejecutar ajuste proporcional?',
+      type: 'info',
+      confirmText: 'Sí, Ajustar por Habitantes',
+      cancelText: 'Cancelar',
+    });
+    if (!ok) return;
+
+    try {
+      setApplying(true);
+      const res = await api.post('/entregas/regularizar/recalcular-por-habitantes');
+      await dialogAlert({
+        title: 'Distribución Ajustada',
+        message: res.data?.message || '✅ Entregas ajustadas proporcionalmente por número de habitantes.',
+        type: 'success',
+      });
+      await fetchLotes();
+      onCompleted();
+    } catch (err: any) {
+      dialogAlert({
+        title: 'Error',
+        message: err.response?.data?.message || 'No se pudo recalcular por habitantes.',
+        type: 'danger',
+      });
+    } finally {
+      setApplying(false);
+    }
+  };
+
   const handleCuadrarMatrizOficial = async () => {
     const ok = await dialogConfirm({
       title: '⚖️ Cuadrar Ago–Nov 2026 con Matriz Oficial PNSU',
@@ -1224,6 +1256,23 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
                         }}
                       >
                         {applying ? '⏳ Cuadrando...' : '⚖️ Cuadrar Ago–Nov (2,044.70 m³)'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={applying}
+                        onClick={handleRecalcularPorHabitantes}
+                        style={{
+                          background: '#7c3aed',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: 8,
+                          padding: '6px 12px',
+                          fontSize: 12,
+                          fontWeight: 800,
+                          cursor: applying ? 'wait' : 'pointer',
+                        }}
+                      >
+                        👥 Ajustar 50 L/hab
                       </button>
                       <button
                         type="button"

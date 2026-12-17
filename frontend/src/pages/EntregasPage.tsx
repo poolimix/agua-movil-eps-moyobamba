@@ -494,17 +494,22 @@ export default function EntregasPage() {
       const totalBenefs = selectedBenefIdsDeposito.length;
       let acumulado = 0;
       const fechaCapturaIso = `${fechaDeposito}T${new Date().toTimeString().slice(0, 8)}`;
+      const totalHabSel = selectedBenefIdsDeposito.reduce((acc, benId) => {
+        const bObj = benefMap.get(Number(benId));
+        return acc + Math.max(1, Number(bObj?.num_miembros || 1));
+      }, 0);
+      const ltsPorHabFallback = totalHabSel > 0 ? litrosNum / totalHabSel : litrosPorBenef;
 
-      // Construir payloads individuales divididos exactamente
+      // Construir payloads individuales distribuidos proporcionalmente por N° de integrantes (50 L/hab/día)
       const payloads = selectedBenefIdsDeposito.map((benId, idx) => {
+        const bObj = benefMap.get(Number(benId));
+        const miembros = Math.max(1, Number(bObj?.num_miembros || 1));
         const litrosIndividual =
           idx === totalBenefs - 1
             ? Number((litrosNum - acumulado).toFixed(2))
-            : litrosPorBenef;
-        acumulado += litrosIndividual;
+            : Number((ltsPorHabFallback * miembros).toFixed(2));
+        acumulado = Math.round((acumulado + litrosIndividual) * 100) / 100;
 
-        const bObj = benefMap.get(Number(benId));
-        const miembros = Number(bObj?.num_miembros || 1);
         const cuotaSemanalBenef = Number(bObj?.dotacion_semanal_litros || bObj?.litros_sugeridos || miembros * 350);
         const entregadoPrev = prevSemMap.get(Number(benId)) || 0;
         const saldoSemanalRestante = Math.max(
@@ -515,7 +520,7 @@ export default function EntregasPage() {
         const localId = `dep-sec-${benId}-${batchStamp}-${idx}`;
         const obsTexto =
           observacionesDeposito ||
-          `Depósito Único (${sectorDeposito}): +${litrosIndividual} L hoy (${litrosNum} L ÷ ${totalBenefs} benef.) • Meta Sem: ${cuotaSemanalBenef} L • Restante Sem: ${saldoSemanalRestante} L`;
+          `Depósito Único (${sectorDeposito}): +${litrosIndividual} L hoy (${miembros} hab. × ${ltsPorHabFallback.toFixed(1)} L/hab) • Meta Sem: ${cuotaSemanalBenef} L • Restante Sem: ${saldoSemanalRestante} L`;
 
         return {
           benId,
@@ -1420,6 +1425,9 @@ export default function EntregasPage() {
           restanteAntesDeHoy,
         } = calcularEstimadoSemanalParaIds(beneficiariosList, selectedBenefIdsDeposito, fechaDeposito);
 
+        const totalHabitantesSector = benefsDelSector
+          .filter((b: any) => selectedBenefIdsDeposito.includes(Number(b.id)))
+          .reduce((acc: number, b: any) => acc + Math.max(1, Number(b.num_miembros || 1)), 0);
         const totalSemanaConHoy = Math.round((entregadoSemanaActual + litrosNum) * 100) / 100;
         const restanteDespuesDeHoy = Math.max(0, Math.round((cuotaSemanalTotal - totalSemanaConHoy) * 100) / 100);
         const porcentajeAvanceSemanal =
@@ -1880,12 +1888,16 @@ export default function EntregasPage() {
                       benefsFiltrados.map((b: any) => {
                         const bId = Number(b.id);
                         const isChecked = selectedBenefIdsDeposito.includes(bId);
-                        const miembrosFam = Number(b.num_miembros || 1);
+                        const miembrosFam = Math.max(1, Number(b.num_miembros || 1));
+                        const litrosFamHoy =
+                          isChecked && totalHabitantesSector > 0 && Number(litrosTotalesDeposito || 0) > 0
+                            ? Number(((Number(litrosTotalesDeposito) * miembrosFam) / totalHabitantesSector).toFixed(2))
+                            : litrosPorBenef;
                         const cuotaSemFam = Number(b.dotacion_semanal_litros || b.litros_sugeridos || miembrosFam * 350);
                         const entregadoPrevioFam = Math.round((entregadoSemanaPorBenefMap.get(bId) || 0) * 100) / 100;
                         const restanteFamTrasHoy = Math.max(
                           0,
-                          Math.round((cuotaSemFam - entregadoPrevioFam - (isChecked ? litrosPorBenef : 0)) * 100) / 100
+                          Math.round((cuotaSemFam - entregadoPrevioFam - (isChecked ? litrosFamHoy : 0)) * 100) / 100
                         );
 
                         return (
@@ -1931,7 +1943,7 @@ export default function EntregasPage() {
                                   color: isChecked ? '#0f766e' : '#b45309',
                                 }}
                               >
-                                {isChecked ? `+${litrosPorBenef} Lts hoy` : 'Otro depósito'}
+                                {isChecked ? `+${litrosFamHoy} Lts hoy` : 'Otro depósito'}
                               </span>
                               {isChecked && (
                                 <span

@@ -1240,11 +1240,6 @@ export const registrarEntregaGrupalSector = async (req: Request, res: Response) 
       fotoUrl = fotoUrl.replace(/\.(jpe?g|png)$/i, '.webp');
     }
 
-    // División exacta entre la cantidad de agua entregada y el número de beneficiarios seleccionados
-    const totalBeneficiarios = idsArray.length;
-    const litrosBase = Number((litrosTotales / totalBeneficiarios).toFixed(2));
-    let acumulado = 0;
-
     // Calcular el inicio (Lunes) y fin (Domingo) de la semana correspondiente a fechaAsignadaStr
     const refDate = new Date(`${fechaAsignadaStr}T12:00:00`);
     const dayOfWeek = refDate.getDay(); // 0 = Dom, 1 = Lun ... 6 = Sab
@@ -1306,6 +1301,19 @@ export const registrarEntregaGrupalSector = async (req: Request, res: Response) 
       });
     }
 
+    // Calcular total de habitantes seleccionados para distribuir proporcionalmente (50 L/hab/día exactos)
+    const totalBeneficiarios = idsArray.length;
+    const totalHabitantesSeleccionados = idsArray.reduce((acc: number, benId: number) => {
+      const bInfo = benefWeeklyMap.get(benId);
+      return acc + Math.max(1, bInfo?.miembros || 1);
+    }, 0);
+    const litrosPorHabitante =
+      totalHabitantesSeleccionados > 0
+        ? litrosTotales / totalHabitantesSeleccionados
+        : litrosTotales / Math.max(1, totalBeneficiarios);
+    const litrosBase = Number((litrosTotales / Math.max(1, totalBeneficiarios)).toFixed(2));
+    let acumulado = 0;
+
     const entregasCreadas: any[] = [];
     const batchStamp = Date.now();
     const sectorSlug = String(sector || 'SEC')
@@ -1322,14 +1330,16 @@ export const registrarEntregaGrupalSector = async (req: Request, res: Response) 
 
     for (let i = 0; i < totalBeneficiarios; i++) {
       const benId = idsArray[i];
-      // Ajuste de redondeo en el último beneficiario para que la suma sea 100% exacta al total del depósito
-      const litrosIndividual = i === totalBeneficiarios - 1
-        ? Number((litrosTotales - acumulado).toFixed(2))
-        : litrosBase;
+      const bInfo = benefWeeklyMap.get(benId) || { miembros: 1, entregadoSemana: 0, cuotaVale: 0 };
+      const miembrosBen = Math.max(1, bInfo.miembros || 1);
+      // Distribución proporcional exacta según N° de habitantes (50 L/hab cuando el depósito cubre el día)
+      const litrosIndividual =
+        i === totalBeneficiarios - 1
+          ? Number((litrosTotales - acumulado).toFixed(2))
+          : Number((litrosPorHabitante * miembrosBen).toFixed(2));
       acumulado = Math.round((acumulado + litrosIndividual) * 100) / 100;
 
-      const bInfo = benefWeeklyMap.get(benId) || { miembros: 1, entregadoSemana: 0, cuotaVale: 0 };
-      const cuotaSemanalBenef = bInfo.cuotaVale > 0 ? bInfo.cuotaVale : bInfo.miembros * 350;
+      const cuotaSemanalBenef = bInfo.cuotaVale > 0 ? bInfo.cuotaVale : miembrosBen * 350;
       const nuevoAcumuladoSemanal = Math.round((bInfo.entregadoSemana + litrosIndividual) * 100) / 100;
       const saldoSemanalRestante = Number(Math.max(0, cuotaSemanalBenef - nuevoAcumuladoSemanal).toFixed(2));
       const estadoSemanal = saldoSemanalRestante > 0 ? 'PARCIAL' : 'COMPLETA';
@@ -1347,7 +1357,7 @@ export const registrarEntregaGrupalSector = async (req: Request, res: Response) 
       }
       const obsTexto = observaciones
         ? String(observaciones).trim()
-        : `Depósito Único (${sector || 'Sector'}): +${litrosIndividual} L hoy (${litrosTotales} L ÷ ${totalBeneficiarios} benef.) • Meta Sem: ${cuotaSemanalBenef} L • Restante Sem: ${saldoSemanalRestante} L`;
+        : `Depósito Único (${sector || 'Sector'}): +${litrosIndividual} L hoy (${miembrosBen} hab. × ${litrosPorHabitante.toFixed(1)} L/hab) • Meta Sem: ${cuotaSemanalBenef} L • Restante Sem: ${saldoSemanalRestante} L`;
 
       const ins = await query(`
         INSERT INTO entregas_agua (
@@ -1473,7 +1483,11 @@ export const actualizarLoteDepositoSector = async (req: Request, res: Response) 
     }
 
     const rowsRes = await query(
-      `SELECT id FROM entregas_agua WHERE lote_deposito_id = $1 ORDER BY id ASC`,
+      `SELECT e.id, COALESCE(b.num_miembros, 1)::int as num_miembros
+       FROM entregas_agua e
+       LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
+       WHERE e.lote_deposito_id = $1
+       ORDER BY e.id ASC`,
       [loteId]
     );
     const rows = rowsRes.rows;
@@ -1482,14 +1496,20 @@ export const actualizarLoteDepositoSector = async (req: Request, res: Response) 
     }
 
     const totalBenef = rows.length;
+    const totalHab = rows.reduce((acc: number, r: any) => acc + Math.max(1, Number(r.num_miembros) || 1), 0);
+    const ltsPorHab = totalHab > 0 ? nuevoTotal / totalHab : nuevoTotal / totalBenef;
     const litrosBase = Number((nuevoTotal / totalBenef).toFixed(2));
     let acum = 0;
 
     for (let i = 0; i < totalBenef; i++) {
       const rowId = rows[i].id;
-      const litrosInd = i === totalBenef - 1 ? Number((nuevoTotal - acum).toFixed(2)) : litrosBase;
-      acum += litrosInd;
-      const nuevaObs = `Entrega en Depósito Único Diario (Actualizado): ${nuevoTotal} L ÷ ${totalBenef} benef. = ${litrosInd} L`;
+      const hab = Math.max(1, Number(rows[i].num_miembros) || 1);
+      const litrosInd =
+        i === totalBenef - 1
+          ? Number((nuevoTotal - acum).toFixed(2))
+          : Number((ltsPorHab * hab).toFixed(2));
+      acum = Math.round((acum + litrosInd) * 100) / 100;
+      const nuevaObs = `Entrega en Depósito Único Diario (Actualizado): ${litrosInd} L (${hab} hab. × ${ltsPorHab.toFixed(1)} L/hab)`;
 
       await query(
         `UPDATE entregas_agua
@@ -2880,6 +2900,106 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
   } catch (error: any) {
     console.error('Error cuadrando entregas con matriz oficial:', error);
     res.status(500).json({ message: 'No se pudo cuadrar las entregas con la matriz.', error: error.message });
+  }
+};
+
+/**
+ * Recalcula los litros individuales de las entregas grupales (depósitos únicos por sector y lotes diarios)
+ * de manera estrictamente proporcional al número de integrantes de cada familia (50 L/hab/día),
+ * manteniendo 100% intacto el volumen total entregado por día/lote y todas las fotos/firmas.
+ */
+export const recalcularEntregasPorHabitantes = async (_req: Request, res: Response) => {
+  try {
+    const result = await withTransaction(async (client) => {
+      const rowsRes = await client.query(`
+        SELECT
+          e.id,
+          e.beneficiario_id,
+          e.litros_entregados,
+          COALESCE(e.lote_deposito_id, '') as lote_id,
+          COALESCE(
+            NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''),
+            TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')
+          ) as fecha_iso,
+          COALESCE(b.sector_aahh, b.sector, 'GENERAL') as sector_raw,
+          GREATEST(1, COALESCE(b.num_miembros, 1))::int as num_miembros
+        FROM entregas_agua e
+        INNER JOIN beneficiarios b ON e.beneficiario_id = b.id
+        ORDER BY fecha_iso ASC, e.id ASC
+      `);
+
+      // Agrupar por (lote_deposito_id + fecha + sector) cuando es un lote grupal o importado diario
+      const groups = new Map<
+        string,
+        Array<{ id: number; litros: number; miembros: number; lote: string }>
+      >();
+
+      for (const r of rowsRes.rows) {
+        const lote = String(r.lote_id || '').trim();
+        const secNorm = normalizarSectorFormato(r.sector_raw) || 'GENERAL';
+        // Agrupar entregas que pertenecen a un mismo lote grupal en el mismo día y sector
+        const groupKey = lote
+          ? `LOTE:${lote}|${r.fecha_iso}|${secNorm}`
+          : `DAY:${r.fecha_iso}|${secNorm}`;
+        if (!groups.has(groupKey)) groups.set(groupKey, []);
+        groups.get(groupKey)!.push({
+          id: r.id,
+          litros: parseFloat(r.litros_entregados) || 0,
+          miembros: Number(r.num_miembros) || 1,
+          lote,
+        });
+      }
+
+      let groupsUpdated = 0;
+      let rowsUpdated = 0;
+
+      for (const items of groups.values()) {
+        // Solo redistribuir grupos con 2 o más beneficiarios en el mismo sector/día/lote
+        if (items.length < 2) continue;
+        const totalGrupoLts = Number(items.reduce((s, it) => s + it.litros, 0).toFixed(2));
+        if (totalGrupoLts <= 0) continue;
+
+        const totalHab = items.reduce((s, it) => s + Math.max(1, it.miembros), 0);
+        if (totalHab <= 0) continue;
+
+        const ltsPorHab = totalGrupoLts / totalHab;
+        let acum = 0;
+        let changedInGroup = false;
+
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          const isLast = i === items.length - 1;
+          const newLts = isLast
+            ? Number(Math.max(0, totalGrupoLts - acum).toFixed(2))
+            : Number((ltsPorHab * it.miembros).toFixed(2));
+          acum = Math.round((acum + newLts) * 100) / 100;
+
+          if (Math.abs(newLts - it.litros) >= 0.05) {
+            await client.query(
+              `UPDATE entregas_agua
+               SET litros_entregados = $1,
+                   cuota_programada = GREATEST(COALESCE(cuota_programada, $1), $2)
+               WHERE id = $3`,
+              [newLts, it.miembros * 350, it.id]
+            );
+            rowsUpdated++;
+            changedInGroup = true;
+          }
+        }
+        if (changedInGroup) groupsUpdated++;
+      }
+
+      return { groupsUpdated, rowsUpdated };
+    });
+
+    res.json({
+      success: true,
+      ...result,
+      message: `👥 Distribución proporcional por habitantes aplicada: ${result.rowsUpdated} entregas reajustadas en ${result.groupsUpdated} grupos diarios/sectores (50 L/hab/día), manteniendo 100% exactos los volúmenes totales y todas las fotos.`,
+    });
+  } catch (error: any) {
+    console.error('Error recalculando entregas por habitantes:', error);
+    res.status(500).json({ message: 'No se pudo recalcular la distribución por habitantes.', error: error.message });
   }
 };
 
