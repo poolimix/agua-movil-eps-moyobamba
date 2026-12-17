@@ -82,13 +82,7 @@ const detectarPeriodo = (
     const m1 = parseInt(rangeMatch[2], 10);
     const d2 = parseInt(rangeMatch[3], 10);
     if (m1 >= 1 && m1 <= 12 && d1 >= 1 && d1 <= 31 && d2 >= d1 && d2 <= 31) {
-      if (entregas.length === 0) {
-    throw new Error(
-      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
-    );
-  }
-
-  return { anio, mes: m1, rangoDias: [d1, d2] };
+      return { anio, mes: m1, rangoDias: [d1, d2] };
     }
   }
 
@@ -99,13 +93,7 @@ const detectarPeriodo = (
     const m = parseInt(singleDateMatch[2], 10);
     const y = parseInt(singleDateMatch[3], 10);
     if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      if (entregas.length === 0) {
-    throw new Error(
-      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
-    );
-  }
-
-  return { anio: y, mes: m, diaUnico: d };
+      return { anio: y, mes: m, diaUnico: d };
     }
   }
 
@@ -127,25 +115,13 @@ const detectarPeriodo = (
   const fnameClean = fname.replace(/[_\-.]+/g, ' ');
   for (const [rx, m] of monthTokens) {
     if (rx.test(fnameClean)) {
-      if (entregas.length === 0) {
-    throw new Error(
-      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
-    );
-  }
-
-  return { anio, mes: m };
+      return { anio, mes: m };
     }
   }
 
   // 4. Fallback por nombre de hoja
   if (sname.includes('ANEXO 2')) {
-    if (entregas.length === 0) {
-    throw new Error(
-      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
-    );
-  }
-
-  return { anio, mes: 8, diaUnico: 31 };
+    return { anio, mes: 8, diaUnico: 31 };
   }
 
   // 5. Fallback por filas resumen al pie de la hoja
@@ -164,22 +140,10 @@ const detectarPeriodo = (
       if (!txt) continue;
       for (const [label, m] of summaryMonthMap) {
         if (txt === label || txt.includes(`DE ${label.slice(0, 3)}`)) {
-          if (entregas.length === 0) {
-    throw new Error(
-      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
-    );
-  }
-
-  return { anio, mes: m };
+          return { anio, mes: m };
         }
       }
     }
-  }
-
-  if (entregas.length === 0) {
-    throw new Error(
-      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
-    );
   }
 
   return { anio, mes: new Date().getMonth() + 1 };
@@ -566,7 +530,7 @@ export const parsearFormatoBeneficiariosExcel = (
 
   if (entregas.length === 0) {
     throw new Error(
-      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques detectados: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en el módulo "Beneficiarios ➔ Importar Excel".`
+      `No se encontraron entregas con volumen > 0 en "${originalName}" (hoja: "${sheetName}", bloques: ${blocks.length}, sectores: ${sectoresSet.size}). Si es el Padrón de Beneficiarios (ANEXO 1), súbelo en "Beneficiarios ➔ Importar Excel".`
     );
   }
 
