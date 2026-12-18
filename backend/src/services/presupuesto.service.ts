@@ -88,7 +88,7 @@ export const ensurePresupuestoSchema = async () => {
       );
     `);
 
-    // Auto-seed si la tabla mensual está vacía (Datos oficiales Matriz Quincenal al 30/11/2026)
+    // Auto-seed si la tabla mensual está vacía (Montos oficiales brindados por EPS Moyobamba 2026)
     const countRes = await query('SELECT COUNT(*) as count FROM presupuesto_mensual WHERE anio = 2026');
     if (parseInt(countRes.rows[0].count, 10) === 0) {
       await query(`
@@ -96,18 +96,59 @@ export const ensurePresupuestoSchema = async () => {
         VALUES 
           (2026, 'ENERO', 1, 0.00, 0.00, 0.00, 'Sin asignación programada'),
           (2026, 'FEBRERO', 2, 0.00, 0.00, 0.00, 'Sin asignación programada'),
-          (2026, 'MARZO', 3, 0.00, 0.00, 0.00, 'Inicio preparativo de convenio PNSU'),
-          (2026, 'ABRIL', 4, 0.00, 0.00, 0.00, 'Fase administrativa y logística'),
-          (2026, 'MAYO', 5, 4000.00, 4000.00, 0.00, 'Gastos iniciales de inspección de cisternas'),
-          (2026, 'JUNIO', 6, 4000.00, 4000.00, 4000.00, 'Personal de campo (Matriz 30/11/2026)'),
-          (2026, 'JULIO', 7, 4000.00, 4000.00, 4000.00, 'Personal de campo (Matriz 30/11/2026)'),
-          (2026, 'AGOSTO', 8, 14051.78, 9005.75, 4000.00, 'Arranque oficial de rutas de distribución (31/08)'),
-          (2026, 'SETIEMBRE', 9, 102791.68, 66460.89, 8200.00, 'Personal S/. 4,000 + Pastillas DPD S/. 4,200'),
-          (2026, 'OCTUBRE', 10, 65645.84, 31825.00, 31825.00, 'Personal S/. 15,000 + Gastos Adm. S/. 16,825 (Matriz 30/11/2026)'),
-          (2026, 'NOVIEMBRE', 11, 63791.68, 82776.00, 82776.00, 'Gastos Adm. S/. 80,940 + EPP S/. 1,836 (Matriz 30/11/2026)'),
-          (2026, 'DICIEMBRE', 12, 65645.84, 0.00, 0.00, 'Cierre de ciclo anual convenio PNSU')
+          (2026, 'MARZO', 3, 62370.16, 0.00, 0.00, 'Programación oficial EPS Moyobamba'),
+          (2026, 'ABRIL', 4, 53023.19, 0.00, 0.00, 'Programación oficial EPS Moyobamba'),
+          (2026, 'MAYO', 5, 54489.96, 4000.00, 0.00, 'Ejecución oficial EPS Moyobamba'),
+          (2026, 'JUNIO', 6, 53023.19, 4000.00, 8000.00, 'Ejecución oficial EPS Moyobamba'),
+          (2026, 'JULIO', 7, 94489.96, 4000.00, 0.00, 'Ejecución oficial EPS Moyobamba'),
+          (2026, 'AGOSTO', 8, 54489.96, 9005.75, 4000.00, 'Ejecución oficial EPS Moyobamba'),
+          (2026, 'SETIEMBRE', 9, 53023.19, 64624.89, 8200.00, 'Ejecución oficial EPS Moyobamba'),
+          (2026, 'OCTUBRE', 10, 54489.96, 61129.14, 31825.00, 'Ejecución oficial EPS Moyobamba'),
+          (2026, 'NOVIEMBRE', 11, 53023.19, 52622.45, 90276.00, 'Ejecución oficial EPS Moyobamba'),
+          (2026, 'DICIEMBRE', 12, 54489.96, 0.00, 0.00, 'Programación oficial EPS Moyobamba')
         ON CONFLICT DO NOTHING;
       `);
+    }
+
+    // Sincronización única e idempotente de los montos oficiales 2026 brindados por EPS Moyobamba
+    // (Se ejecuta una sola vez en BD existentes sin afectar entregas_agua ni ediciones manuales posteriores)
+    try {
+      const syncFlag = await query(
+        `SELECT valor FROM configuracion_sistema WHERE clave = 'PRESUPUESTO_2026_EPS_OFICIAL_V1' LIMIT 1`
+      );
+      if (syncFlag.rows.length === 0 || syncFlag.rows[0].valor !== '1') {
+        await query(`
+          INSERT INTO presupuesto_mensual (anio, mes, mes_numero, programado, comprometido, girado, notas, updated_by)
+          VALUES
+            (2026, 'ENERO', 1, 0.00, 0.00, 0.00, 'Sin asignación programada', 'EPS_OFICIAL_2026'),
+            (2026, 'FEBRERO', 2, 0.00, 0.00, 0.00, 'Sin asignación programada', 'EPS_OFICIAL_2026'),
+            (2026, 'MARZO', 3, 62370.16, 0.00, 0.00, 'Programación oficial EPS Moyobamba', 'EPS_OFICIAL_2026'),
+            (2026, 'ABRIL', 4, 53023.19, 0.00, 0.00, 'Programación oficial EPS Moyobamba', 'EPS_OFICIAL_2026'),
+            (2026, 'MAYO', 5, 54489.96, 4000.00, 0.00, 'Ejecución oficial EPS Moyobamba', 'EPS_OFICIAL_2026'),
+            (2026, 'JUNIO', 6, 53023.19, 4000.00, 8000.00, 'Ejecución oficial EPS Moyobamba', 'EPS_OFICIAL_2026'),
+            (2026, 'JULIO', 7, 94489.96, 4000.00, 0.00, 'Ejecución oficial EPS Moyobamba', 'EPS_OFICIAL_2026'),
+            (2026, 'AGOSTO', 8, 54489.96, 9005.75, 4000.00, 'Ejecución oficial EPS Moyobamba', 'EPS_OFICIAL_2026'),
+            (2026, 'SETIEMBRE', 9, 53023.19, 64624.89, 8200.00, 'Ejecución oficial EPS Moyobamba', 'EPS_OFICIAL_2026'),
+            (2026, 'OCTUBRE', 10, 54489.96, 61129.14, 31825.00, 'Ejecución oficial EPS Moyobamba', 'EPS_OFICIAL_2026'),
+            (2026, 'NOVIEMBRE', 11, 53023.19, 52622.45, 90276.00, 'Ejecución oficial EPS Moyobamba', 'EPS_OFICIAL_2026'),
+            (2026, 'DICIEMBRE', 12, 54489.96, 0.00, 0.00, 'Programación oficial EPS Moyobamba', 'EPS_OFICIAL_2026')
+          ON CONFLICT (anio, mes_numero) DO UPDATE SET
+            mes = EXCLUDED.mes,
+            programado = EXCLUDED.programado,
+            comprometido = EXCLUDED.comprometido,
+            girado = EXCLUDED.girado,
+            notas = EXCLUDED.notas,
+            updated_at = CURRENT_TIMESTAMP,
+            updated_by = 'EPS_OFICIAL_2026';
+        `);
+        await query(`
+          INSERT INTO configuracion_sistema (clave, valor, descripcion, unidad, categoria)
+          VALUES ('PRESUPUESTO_2026_EPS_OFICIAL_V1', '1', 'Sincronización de cuadro oficial mensual EPS Moyobamba 2026', 'flag', 'PRESUPUESTO')
+          ON CONFLICT (clave) DO UPDATE SET valor = '1', updated_at = CURRENT_TIMESTAMP;
+        `);
+      }
+    } catch (syncErr) {
+      console.warn('Aviso sincronizando presupuesto oficial EPS 2026:', syncErr);
     }
 
     // Auto-seed si la tabla de partidas está vacía (Datos oficiales Matriz Quincenal al 30/11/2026)
@@ -216,12 +257,12 @@ export const getEjecucionPresupuestal = async (anio: number = 2026): Promise<Res
   });
 
   const totalPartidasProg = partidas.reduce((acc, p) => acc + p.programado, 0);
-  const totalDevengado = Number(partidas.reduce((acc, p) => acc + p.devengado, 0).toFixed(2));
-  const totalProgFinal = Math.max(totalProgramado, Number(totalPartidasProg.toFixed(2)));
-  totalProgramado = totalProgFinal;
+  const totalPartidasDev = Number(partidas.reduce((acc, p) => acc + p.devengado, 0).toFixed(2));
+  totalProgramado = totalProgramado > 0 ? Number(totalProgramado.toFixed(2)) : Number(totalPartidasProg.toFixed(2));
   totalComprometido = Number(totalComprometido.toFixed(2));
   totalGirado = Number(totalGirado.toFixed(2));
-  const saldoPorEjecutar = Math.max(0, Number((totalProgramado - totalGirado).toFixed(2)));
+  const totalDevengado = totalGirado > 0 ? totalGirado : totalPartidasDev;
+  const saldoPorEjecutar = Math.max(0, Number((totalProgramado - totalDevengado).toFixed(2)));
   const pctComprometido = totalProgramado > 0 ? Number(((totalComprometido / totalProgramado) * 100).toFixed(1)) : 0;
   const pctDevengado = totalProgramado > 0 ? Number(((totalDevengado / totalProgramado) * 100).toFixed(1)) : 0;
   const pctGirado = totalProgramado > 0 ? Number(((totalGirado / totalProgramado) * 100).toFixed(1)) : 0;
