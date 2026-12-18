@@ -24,6 +24,7 @@ router.get('/:id/firma', entregasController.getFirmaEntrega);
 router.get('/:id/pdf', entregasController.generarActaPdf);
 router.post('/sync', entregasController.syncEntregas);
 router.post('/entrega-grupal-sector', upload.single('foto'), entregasController.registrarEntregaGrupalSector);
+router.post('/foto-sector-dia', verifyToken, upload.single('foto'), entregasController.actualizarFotoSectorDia);
 router.put('/lote/:loteId', verifyToken, entregasController.actualizarLoteDepositoSector);
 router.delete('/lote/:loteId', verifyToken, requireRole(['ADMIN', 'SUPERVISOR']), entregasController.eliminarLoteDepositoSector);
 router.post('/:id/foto', verifyToken, upload.single('foto'), entregasController.actualizarFotoEntrega);

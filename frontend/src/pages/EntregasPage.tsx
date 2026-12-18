@@ -137,6 +137,73 @@ export default function EntregasPage() {
   const [modalDragActive, setModalDragActive] = useState(false);
   const [depositoDragActive, setDepositoDragActive] = useState(false);
 
+  // Modal: Subir 1 foto para todo un Sector en una Fecha específica (Día/Mes/Año)
+  const [fotoSectorModalOpen, setFotoSectorModalOpen] = useState(false);
+  const [fotoSectorNombre, setFotoSectorNombre] = useState('SOL DE INDAÑE');
+  const [fotoSectorFecha, setFotoSectorFecha] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [fotoSectorFile, setFotoSectorFile] = useState<File | null>(null);
+  const [fotoSectorPreviewUrl, setFotoSectorPreviewUrl] = useState<string | null>(null);
+  const [fotoSectorSoloSinFoto, setFotoSectorSoloSinFoto] = useState(false);
+  const [fotoSectorDragActive, setFotoSectorDragActive] = useState(false);
+  const [uploadingFotoSector, setUploadingFotoSector] = useState(false);
+  const fotoSectorInputRef = useRef<HTMLInputElement>(null);
+
+  const selectFotoSectorFile = (file: File | null) => {
+    if (fotoSectorPreviewUrl) {
+      URL.revokeObjectURL(fotoSectorPreviewUrl);
+    }
+    if (file && file.type.startsWith('image/')) {
+      setFotoSectorFile(file);
+      setFotoSectorPreviewUrl(URL.createObjectURL(file));
+    } else {
+      setFotoSectorFile(null);
+      setFotoSectorPreviewUrl(null);
+    }
+  };
+
+  const handleSubmitFotoSectorDia = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fotoSectorNombre || !fotoSectorFecha || !fotoSectorFile) {
+      await dialogAlert({
+        title: 'Datos incompletos',
+        message: 'Selecciona el sector, la fecha (día/mes/año) y pega o arrastra una imagen.',
+        type: 'warning',
+      });
+      return;
+    }
+
+    try {
+      setUploadingFotoSector(true);
+      const fd = new FormData();
+      fd.append('foto', fotoSectorFile);
+      fd.append('sector', fotoSectorNombre);
+      fd.append('fecha', fotoSectorFecha);
+      fd.append('estampar_membrete', String(estamparMembrete));
+      fd.append('solo_sin_foto', String(fotoSectorSoloSinFoto));
+
+      const res = await api.post('/entregas/foto-sector-dia', fd);
+      await fetchEntregas();
+      setFotoSectorModalOpen(false);
+      selectFotoSectorFile(null);
+      await dialogAlert({
+        title: 'Fotografía Aplicada al Sector',
+        message: res.data?.message || '✅ Fotografía aplicada a todas las entregas del sector en esa fecha.',
+        type: 'success',
+      });
+    } catch (err: any) {
+      await dialogAlert({
+        title: 'No se pudo aplicar la foto',
+        message: err.response?.data?.message || 'Error al subir la fotografía para el sector.',
+        type: 'danger',
+      });
+    } finally {
+      setUploadingFotoSector(false);
+    }
+  };
+
   const triggerPhotoSelector = (entrega: Entrega) => {
     setTargetEntregaForUpload(entrega);
     if (fileInputRef.current) {
@@ -248,9 +315,9 @@ export default function EntregasPage() {
     await uploadPhotoForEntrega(file, entregaTarget);
   };
 
-  // Soporte global de Pegar Imagen (Ctrl + V) cuando está abierto el modal de Foto o el de Depósito Único
+  // Soporte global de Pegar Imagen (Ctrl + V) cuando está abierto el modal de Foto, Depósito Único o Foto por Sector
   useEffect(() => {
-    if (!selectedPhoto && !depositoModalOpen) return;
+    if (!selectedPhoto && !depositoModalOpen && !fotoSectorModalOpen) return;
     const handlePaste = (ev: ClipboardEvent) => {
       const items = ev.clipboardData?.items;
       if (!items) return;
@@ -261,7 +328,9 @@ export default function EntregasPage() {
           if (!blob) continue;
           ev.preventDefault();
           const pastedFile = new File([blob], `pegado-${Date.now()}.png`, { type: blob.type || 'image/png' });
-          if (selectedPhoto?.entrega && !uploadingPhoto) {
+          if (fotoSectorModalOpen && !uploadingFotoSector) {
+            selectFotoSectorFile(pastedFile);
+          } else if (selectedPhoto?.entrega && !uploadingPhoto) {
             uploadPhotoForEntrega(pastedFile, selectedPhoto.entrega);
           } else if (depositoModalOpen) {
             setFotoDepositoFile(pastedFile);
@@ -272,7 +341,7 @@ export default function EntregasPage() {
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [selectedPhoto, depositoModalOpen, uploadingPhoto, estamparMembrete]);
+  }, [selectedPhoto, depositoModalOpen, fotoSectorModalOpen, uploadingPhoto, uploadingFotoSector, estamparMembrete]);
 
   const [selectedFecha, setSelectedFecha] = useState('');
 
@@ -822,6 +891,29 @@ export default function EntregasPage() {
           </span>
         </div>
         <div className="module-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              if (selectedFecha) setFotoSectorFecha(selectedFecha);
+              selectFotoSectorFile(null);
+              setFotoSectorModalOpen(true);
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              background: '#7c3aed',
+              borderColor: '#7c3aed',
+              borderRadius: 10,
+              padding: '8px 12px',
+              fontWeight: 700,
+              boxShadow: '0 2px 6px rgba(124,58,237,0.22)',
+            }}
+            title="Subir una sola foto (arrastrando o pegando Ctrl+V) para todo un sector en una fecha específica"
+          >
+            📸 Foto Sector
+          </button>
           <button
             type="button"
             className="btn-primary"
@@ -2316,6 +2408,166 @@ export default function EntregasPage() {
           </div>
         );
       })()}
+      {/* MODAL SUBIR FOTO POR SECTOR Y FECHA (TODO EL DÍA DE UN SECTOR) */}
+      {fotoSectorModalOpen && (
+        <div className="modal-overlay" onClick={() => !uploadingFotoSector && setFotoSectorModalOpen(false)}>
+          <div
+            className="modal-content"
+            style={{ maxWidth: 540, width: '95%' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div>
+                <h2 style={{ margin: 0, fontSize: 17 }}>📸 Subir Foto por Sector y Día</h2>
+                <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
+                  Asigna una sola fotografía a todas las entregas de un sector en la fecha elegida.
+                </p>
+              </div>
+              <button className="close-btn" onClick={() => !uploadingFotoSector && setFotoSectorModalOpen(false)}>✕</button>
+            </div>
+
+            <form onSubmit={handleSubmitFotoSectorDia}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label style={{ fontWeight: 700, fontSize: 12 }}>1. Sector *</label>
+                  <select
+                    value={fotoSectorNombre}
+                    onChange={(e) => setFotoSectorNombre(e.target.value)}
+                    required
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontWeight: 700, fontSize: 12.5 }}
+                  >
+                    {Array.from(
+                      new Set([
+                        'SOL DE INDAÑE',
+                        'SANTIAGO 8 VALLES',
+                        'LOS EUCALIPTOS',
+                        'BRISAS DEL MAYO',
+                        'SAN BORJA',
+                        'SAN LORENZO',
+                        ...entregas.map((e) => (e.sector || '').trim().toUpperCase()).filter(Boolean),
+                      ])
+                    ).map((sec) => (
+                      <option key={sec} value={sec}>{sec}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label style={{ fontWeight: 700, fontSize: 12 }}>2. Fecha (Día / Mes / Año) *</label>
+                  <input
+                    type="date"
+                    value={fotoSectorFecha}
+                    onChange={(e) => setFotoSectorFecha(e.target.value)}
+                    required
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontWeight: 700, fontSize: 12.5 }}
+                  />
+                </div>
+              </div>
+
+              <input
+                ref={fotoSectorInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/jpg"
+                style={{ display: 'none' }}
+                onChange={(e) => selectFotoSectorFile(e.target.files?.[0] || null)}
+              />
+
+              {/* Zona interactiva Pegar (Ctrl+V) / Arrastrar / Clic */}
+              <div
+                onDragOver={(ev) => {
+                  ev.preventDefault();
+                  setFotoSectorDragActive(true);
+                }}
+                onDragLeave={() => setFotoSectorDragActive(false)}
+                onDrop={(ev) => {
+                  ev.preventDefault();
+                  setFotoSectorDragActive(false);
+                  const dropped = ev.dataTransfer?.files?.[0];
+                  if (dropped) selectFotoSectorFile(dropped);
+                }}
+                onClick={() => !uploadingFotoSector && fotoSectorInputRef.current?.click()}
+                style={{
+                  border: fotoSectorDragActive ? '2.5px dashed #7c3aed' : '2px dashed #cbd5e1',
+                  background: fotoSectorDragActive ? '#f5f3ff' : '#0f172a',
+                  borderRadius: 12,
+                  padding: 14,
+                  minHeight: 190,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textAlign: 'center',
+                  cursor: 'pointer',
+                  marginBottom: 12,
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {fotoSectorPreviewUrl ? (
+                  <>
+                    <img
+                      src={fotoSectorPreviewUrl}
+                      alt="Vista previa sector"
+                      style={{ maxWidth: '100%', maxHeight: 240, borderRadius: 8, objectFit: 'contain' }}
+                    />
+                    <span style={{ marginTop: 8, fontSize: 11.5, color: '#a7f3d0', fontWeight: 700 }}>
+                      ✅ {fotoSectorFile?.name} (clic para cambiar o Ctrl+V para reemplazar)
+                    </span>
+                  </>
+                ) : (
+                  <div style={{ color: '#e2e8f0' }}>
+                    <div style={{ fontSize: 32, marginBottom: 6 }}>{fotoSectorDragActive ? '📥' : '📋'}</div>
+                    <strong style={{ display: 'block', fontSize: 14, color: '#c4b5fd' }}>
+                      {fotoSectorDragActive ? 'Suelta la foto aquí' : 'Pega la imagen con Ctrl + V o arrástrala aquí'}
+                    </strong>
+                    <span style={{ fontSize: 12, color: '#94a3b8' }}>
+                      O haz clic en este recuadro para seleccionar una foto desde tu PC
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#334155', fontWeight: 600, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={estamparMembrete}
+                    onChange={(e) => setEstamparMembrete(e.target.checked)}
+                  />
+                  Estampar membrete oficial GPS / EPS Moyobamba (Sector + Fecha + Volumen)
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#334155', fontWeight: 600, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={fotoSectorSoloSinFoto}
+                    onChange={(e) => setFotoSectorSoloSinFoto(e.target.checked)}
+                  />
+                  Solo completar entregas que aún no tienen foto (no reemplazar fotos ya subidas)
+                </label>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={uploadingFotoSector}
+                  onClick={() => setFotoSectorModalOpen(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={uploadingFotoSector || !fotoSectorFile}
+                  style={{ background: '#7c3aed', borderColor: '#7c3aed', fontWeight: 800 }}
+                >
+                  {uploadingFotoSector ? '⏳ Aplicando al sector...' : '✅ Aplicar Foto a Todo el Sector'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL REGULARIZACIÓN HISTÓRICA DE ENTREGAS Y REVERSIÓN */}
       <RegularizarHistoricoModal
         isOpen={regularizarModalOpen}

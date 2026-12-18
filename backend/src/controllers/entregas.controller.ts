@@ -1036,6 +1036,129 @@ export const actualizarFotoEntrega = async (req: Request, res: Response) => {
 };
 
 /**
+ * Aplicar una sola fotografía de evidencia a TODAS las entregas de un sector en una fecha específica (YYYY-MM-DD).
+ * Genera una sola imagen WebP (con o sin membrete GPS) y la asigna a todas las familias de ese sector ese día.
+ */
+export const actualizarFotoSectorDia = async (req: Request, res: Response) => {
+  try {
+    const file = (req as any).file;
+    if (!file) {
+      return res.status(400).json({ message: 'Debe adjuntar o pegar una imagen válida.' });
+    }
+
+    const sectorRaw = String(req.body?.sector || '').trim();
+    const fechaIso = String(req.body?.fecha || '').trim().slice(0, 10);
+    const estamparMembrete = String(req.body?.estampar_membrete ?? 'true') !== 'false';
+    const soloSinFoto = String(req.body?.solo_sin_foto ?? 'false') === 'true';
+
+    if (!sectorRaw) {
+      return res.status(400).json({ message: 'Debe seleccionar un sector.' });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) {
+      return res.status(400).json({ message: 'Debe seleccionar una fecha válida (YYYY-MM-DD).' });
+    }
+
+    const sectorClave = normalizarSectorFormato(sectorRaw);
+    const deliveryDateExprE = `COALESCE(NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''), TO_CHAR(e.fecha_hora, 'YYYY-MM-DD'))`;
+
+    const rowsRes = await query(
+      `SELECT
+         e.id,
+         e.litros_entregados,
+         e.foto_url,
+         e.latitud,
+         e.longitud,
+         e.fecha_hora,
+         COALESCE(b.sector_aahh, b.sector, '') as sector_raw,
+         COALESCE(c.placa, 'CAT-849') as cisterna_placa
+       FROM entregas_agua e
+       INNER JOIN beneficiarios b ON e.beneficiario_id = b.id
+       LEFT JOIN cisternas c ON e.cisterna_id = c.id
+       WHERE ${deliveryDateExprE} = $1`,
+      [fechaIso]
+    );
+
+    const matchingRows = rowsRes.rows.filter((r: any) => {
+      if (normalizarSectorFormato(r.sector_raw) !== sectorClave) return false;
+      if (soloSinFoto && r.foto_url && String(r.foto_url).trim() !== '') return false;
+      return true;
+    });
+
+    if (matchingRows.length === 0) {
+      // Limpiar archivo temporal subido si no hubo entregas coincidentes
+      if (file.path && fs.existsSync(file.path)) {
+        fs.unlink(file.path, () => {});
+      }
+      return res.status(404).json({
+        message: soloSinFoto
+          ? `No hay entregas pendientes sin foto para ${sectorClave} el ${fechaIso}.`
+          : `No se encontraron entregas registradas para el sector ${sectorClave} en la fecha ${fechaIso}.`,
+      });
+    }
+
+    let fotoUrl = `/uploads/registros/${file.filename}`;
+    const localSavedFilePath = file.path;
+    const totalLitros = matchingRows.reduce((s: number, r: any) => s + (parseFloat(r.litros_entregados) || 0), 0);
+    const sample = matchingRows[0];
+
+    if (localSavedFilePath && fs.existsSync(localSavedFilePath)) {
+      if (estamparMembrete) {
+        try {
+          const [yyyy, mm, dd] = fechaIso.split('-');
+          const horaStr = sample.fecha_hora
+            ? new Date(sample.fecha_hora).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
+            : '10:30';
+          const stampedWebp = await stampWatermarkOnImage(localSavedFilePath, {
+            beneficiario: `${sectorClave} (${matchingRows.length} FAMILIAS)`,
+            dni: `${Math.round(totalLitros).toLocaleString('es-PE')} L TOTAL`,
+            sector: sectorClave,
+            direccion: `Distribución Diaria • ${(totalLitros / 1000).toFixed(2)} m³`,
+            latitud: sample.latitud ? Number(sample.latitud).toFixed(6) : '-6.034172',
+            longitud: sample.longitud ? Number(sample.longitud).toFixed(6) : '-76.971391',
+            precision: 8,
+            fechaHora: `${dd}/${mm}/${yyyy} ${horaStr}`,
+            cisterna: sample.cisterna_placa || 'CAT-849',
+          });
+          if (stampedWebp) {
+            fotoUrl = `/uploads/registros/${path.basename(stampedWebp)}`;
+          }
+        } catch (wmErr) {
+          console.warn('Error estampando membrete en foto por sector:', wmErr);
+        }
+      } else {
+        try {
+          const webpPath = await convertToWebp(localSavedFilePath);
+          fotoUrl = `/uploads/registros/${path.basename(webpPath)}`;
+        } catch (_) {}
+      }
+    }
+
+    if (fotoUrl) {
+      fotoUrl = fotoUrl.replace(/\.(jpe?g|png)$/i, '.webp');
+    }
+
+    const idsToUpdate = matchingRows.map((r: any) => r.id);
+    await query(
+      `UPDATE entregas_agua SET foto_url = $1 WHERE id = ANY($2::int[])`,
+      [fotoUrl, idsToUpdate]
+    );
+
+    res.json({
+      success: true,
+      foto_url: fotoUrl,
+      sector: sectorClave,
+      fecha: fechaIso,
+      updatedCount: idsToUpdate.length,
+      totalM3: Number((totalLitros / 1000).toFixed(2)),
+      message: `📸 Fotografía aplicada a todo el sector ${sectorClave} del ${fechaIso}: ${idsToUpdate.length} entrega(s) actualizadas (${(totalLitros / 1000).toFixed(2)} m³).`,
+    });
+  } catch (error: any) {
+    console.error('Error actualizando foto por sector y día:', error);
+    res.status(500).json({ message: 'Error al aplicar la fotografía al sector.', error: error.message });
+  }
+};
+
+/**
  * Registrar Entrega Grupal / Completa en un solo depósito diario por sector
  * Divide el volumen total entregado entre los beneficiarios marcados del sector (excluyendo los desmarcados)
  */
