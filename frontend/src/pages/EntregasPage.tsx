@@ -133,6 +133,10 @@ export default function EntregasPage() {
     }
   };
 
+  const [dragOverEntregaId, setDragOverEntregaId] = useState<number | null>(null);
+  const [modalDragActive, setModalDragActive] = useState(false);
+  const [depositoDragActive, setDepositoDragActive] = useState(false);
+
   const triggerPhotoSelector = (entrega: Entrega) => {
     setTargetEntregaForUpload(entrega);
     if (fileInputRef.current) {
@@ -141,15 +145,25 @@ export default function EntregasPage() {
     }
   };
 
-  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    const entregaTarget = targetEntregaForUpload || selectedPhoto?.entrega;
+  const uploadPhotoForEntrega = async (file: File, entregaTarget: Entrega) => {
     if (!file || !entregaTarget) return;
+    if (!file.type.startsWith('image/')) {
+      await dialogAlert({
+        title: 'Archivo no válido',
+        message: 'Solo se permiten archivos de imagen (JPG, PNG, WEBP).',
+        type: 'warning',
+      });
+      return;
+    }
 
     try {
       setUploadingPhoto(true);
+      setSelectedPhoto((prev) => prev || { url: entregaTarget.foto_url ? `${API_BASE_URL}${entregaTarget.foto_url}` : null, entrega: entregaTarget, cacheBust: Date.now() });
       const formData = new FormData();
-      formData.append('foto', file);
+      const safeFile = file.name
+        ? file
+        : new File([file], `evidencia-${entregaTarget.id}-${Date.now()}.png`, { type: file.type || 'image/png' });
+      formData.append('foto', safeFile);
       formData.append('localId', entregaTarget.local_id || `web-${entregaTarget.id}`);
       formData.append('estampar_membrete', String(estamparMembrete));
 
@@ -163,7 +177,7 @@ export default function EntregasPage() {
         if (primaryErr.response?.status === 404) {
           // Fallback automático vía /sync/upload-delivery si el backend remoto aún no recargó /:id/foto
           const fallbackFd = new FormData();
-          fallbackFd.append('foto', file);
+          fallbackFd.append('foto', safeFile);
           fallbackFd.append('localId', `web-foto-${entregaTarget.id}-${Date.now()}`);
           if ((entregaTarget as any).beneficiario_id) {
             fallbackFd.append('beneficiarioId', String((entregaTarget as any).beneficiario_id));
@@ -226,6 +240,39 @@ export default function EntregasPage() {
       setUploadingPhoto(false);
     }
   };
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const entregaTarget = targetEntregaForUpload || selectedPhoto?.entrega;
+    if (!file || !entregaTarget) return;
+    await uploadPhotoForEntrega(file, entregaTarget);
+  };
+
+  // Soporte global de Pegar Imagen (Ctrl + V) cuando está abierto el modal de Foto o el de Depósito Único
+  useEffect(() => {
+    if (!selectedPhoto && !depositoModalOpen) return;
+    const handlePaste = (ev: ClipboardEvent) => {
+      const items = ev.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.type && item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (!blob) continue;
+          ev.preventDefault();
+          const pastedFile = new File([blob], `pegado-${Date.now()}.png`, { type: blob.type || 'image/png' });
+          if (selectedPhoto?.entrega && !uploadingPhoto) {
+            uploadPhotoForEntrega(pastedFile, selectedPhoto.entrega);
+          } else if (depositoModalOpen) {
+            setFotoDepositoFile(pastedFile);
+          }
+          break;
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [selectedPhoto, depositoModalOpen, uploadingPhoto, estamparMembrete]);
 
   const [selectedFecha, setSelectedFecha] = useState('');
 
@@ -1162,23 +1209,37 @@ export default function EntregasPage() {
                           <button
                             type="button"
                             onClick={() => {
+                              setTargetEntregaForUpload(e);
                               setSelectedPhoto({ url: null, entrega: e, cacheBust: Date.now() });
-                              triggerPhotoSelector(e);
+                            }}
+                            onDragOver={(ev) => {
+                              ev.preventDefault();
+                              setDragOverEntregaId(e.id);
+                            }}
+                            onDragLeave={() => setDragOverEntregaId((prev) => (prev === e.id ? null : prev))}
+                            onDrop={(ev) => {
+                              ev.preventDefault();
+                              setDragOverEntregaId(null);
+                              const dropped = ev.dataTransfer?.files?.[0];
+                              if (dropped) {
+                                uploadPhotoForEntrega(dropped, e);
+                              }
                             }}
                             style={{
-                              background: '#fef2f2',
-                              border: '1px dashed #f87171',
-                              color: '#dc2626',
+                              background: dragOverEntregaId === e.id ? '#dbeafe' : '#fef2f2',
+                              border: dragOverEntregaId === e.id ? '2px dashed #0284c7' : '1px dashed #f87171',
+                              color: dragOverEntregaId === e.id ? '#0369a1' : '#dc2626',
                               borderRadius: 6,
                               padding: '4px 7px',
                               fontSize: 10.5,
                               fontWeight: 700,
                               cursor: 'pointer',
                               whiteSpace: 'nowrap',
+                              transition: 'all 0.12s ease',
                             }}
-                            title="Subir nueva fotografía de evidencia"
+                            title="Clic para pegar (Ctrl+V) o subir foto — también puedes arrastrar y soltar la imagen aquí"
                           >
-                            📷 Subir
+                            {dragOverEntregaId === e.id ? '📥 Soltar' : '📷 Subir'}
                           </button>
                         )}
 
@@ -1330,16 +1391,54 @@ export default function EntregasPage() {
               </div>
             )}
 
-            <div style={{ background: '#0f172a', padding: 10, borderRadius: 12, overflow: 'hidden', minHeight: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              {selectedPhoto.url ? (
+            <div
+              onDragOver={(ev) => {
+                ev.preventDefault();
+                setModalDragActive(true);
+              }}
+              onDragLeave={() => setModalDragActive(false)}
+              onDrop={(ev) => {
+                ev.preventDefault();
+                setModalDragActive(false);
+                const dropped = ev.dataTransfer?.files?.[0];
+                if (dropped && selectedPhoto.entrega && !uploadingPhoto) {
+                  uploadPhotoForEntrega(dropped, selectedPhoto.entrega);
+                }
+              }}
+              onClick={() => !selectedPhoto.url && !uploadingPhoto && triggerPhotoSelector(selectedPhoto.entrega)}
+              style={{
+                background: modalDragActive ? '#1e3a8a' : '#0f172a',
+                border: modalDragActive ? '2.5px dashed #38bdf8' : '2px dashed #334155',
+                padding: 10,
+                borderRadius: 12,
+                overflow: 'hidden',
+                minHeight: 220,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: !selectedPhoto.url ? 'pointer' : 'default',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              {uploadingPhoto ? (
+                <div style={{ color: '#38bdf8', padding: 36, fontSize: 14, fontWeight: 700 }}>
+                  ⏳ Subiendo y procesando fotografía...
+                </div>
+              ) : selectedPhoto.url ? (
                 <img 
                   src={`${selectedPhoto.url}?t=${selectedPhoto.cacheBust || Date.now()}`} 
                   alt="Evidencia en campo membretada" 
                   style={{ maxWidth: '100%', maxHeight: 480, borderRadius: 8, display: 'block', margin: '0 auto' }} 
                 />
               ) : (
-                <div style={{ color: '#94a3b8', padding: 32, fontSize: 13 }}>
-                  📷 Esta entrega aún no tiene fotografía registrada. Haz clic en <strong>"Subir Nueva Foto"</strong> para agregarla.
+                <div style={{ color: '#e2e8f0', padding: 28, fontSize: 13, lineHeight: 1.6 }}>
+                  <div style={{ fontSize: 32, marginBottom: 6 }}>{modalDragActive ? '📥' : '📋'}</div>
+                  <strong style={{ color: '#38bdf8', display: 'block', fontSize: 14 }}>
+                    {modalDragActive ? 'Suelta la imagen aquí para subirla' : 'Pega la imagen con Ctrl + V o arrástrala aquí'}
+                  </strong>
+                  <span style={{ color: '#94a3b8', fontSize: 12 }}>
+                    También puedes hacer clic aquí o en "Subir Nueva Foto" para elegir un archivo desde tu equipo.
+                  </span>
                 </div>
               )}
             </div>
@@ -1985,13 +2084,57 @@ export default function EntregasPage() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label style={{ fontWeight: 700, fontSize: 12 }}>Fotografía del Depósito (Opcional)</label>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/jpg"
-                      onChange={(e) => setFotoDepositoFile(e.target.files?.[0] || null)}
-                      style={{ width: '100%', fontSize: 12 }}
-                    />
+                    <label style={{ fontWeight: 700, fontSize: 12 }}>Fotografía del Depósito (Arrastra, Ctrl+V o selecciona)</label>
+                    <div
+                      onDragOver={(ev) => {
+                        ev.preventDefault();
+                        setDepositoDragActive(true);
+                      }}
+                      onDragLeave={() => setDepositoDragActive(false)}
+                      onDrop={(ev) => {
+                        ev.preventDefault();
+                        setDepositoDragActive(false);
+                        const dropped = ev.dataTransfer?.files?.[0];
+                        if (dropped && dropped.type.startsWith('image/')) {
+                          setFotoDepositoFile(dropped);
+                        }
+                      }}
+                      style={{
+                        border: depositoDragActive ? '2px dashed #0284c7' : '1.5px dashed #94a3b8',
+                        background: depositoDragActive ? '#e0f2fe' : '#f8fafc',
+                        borderRadius: 8,
+                        padding: '8px 10px',
+                        fontSize: 11.5,
+                        color: '#334155',
+                      }}
+                    >
+                      {fotoDepositoFile ? (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontWeight: 700, color: '#059669', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            ✅ {fotoDepositoFile.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setFotoDepositoFile(null)}
+                            style={{ background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 5, padding: '2px 7px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            Quitar
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <span style={{ color: '#0369a1', fontWeight: 700 }}>
+                            📋 Pega con Ctrl+V o arrastra la foto aquí
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/jpg"
+                            onChange={(e) => setFotoDepositoFile(e.target.files?.[0] || null)}
+                            style={{ width: '100%', fontSize: 11 }}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label style={{ fontWeight: 700, fontSize: 12 }}>Observación (Opcional)</label>
