@@ -125,18 +125,47 @@ const detectarPeriodo = (
   }
 
   // 5. Fallback por filas resumen al pie de la hoja
+  // 5A. Prioridad máxima: etiquetas explícitas de rango + mes (ej. "01-16 de Dic", "1-16 DIC", "17-30 Nov")
+  const shortMonthTokens: Array<[RegExp, number]> = [
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?DIC(IEMBRE)?\b/i, 12],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?NOV(IEMBRE)?\b/i, 11],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?OCT(UBRE)?\b/i, 10],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?SE[PT](IEMBRE|TIEMBRE)?\b/i, 9],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?AGO(STO)?\b/i, 8],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?JUL(IO)?\b/i, 7],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?JUN(IO)?\b/i, 6],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?MAY(O)?\b/i, 5],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?ABR(IL)?\b/i, 4],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?MAR(ZO)?\b/i, 3],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?FEB(RERO)?\b/i, 2],
+    [/\d{1,2}\s*[-–]\s*\d{1,2}\s*(DE\s+)?ENE(RO)?\b/i, 1],
+  ];
+  for (let r = 55; r < Math.min(rows.length, 145); r++) {
+    const row = rows[r] || [];
+    for (let c = 0; c < Math.min(row.length, 30); c++) {
+      const txt = String(row[c] || '').trim();
+      if (!txt) continue;
+      for (const [rx, m] of shortMonthTokens) {
+        if (rx.test(txt)) {
+          return { anio, mes: m };
+        }
+      }
+    }
+  }
+
+  // 5B. Fallback general por nombre de mes en cuadro resumen (Diciembre primero, escaneando de arriba a abajo)
   const summaryMonthMap: Array<[string, number]> = [
+    ['DICIEMBRE', 12],
     ['NOVIEMBRE', 11],
     ['OCTUBRE', 10],
     ['SETIEMBRE', 9],
     ['SEPTIEMBRE', 9],
     ['AGOSTO', 8],
-    ['DICIEMBRE', 12],
   ];
-  for (let r = Math.min(rows.length - 1, 140); r >= 55; r--) {
+  for (let r = 55; r < Math.min(rows.length, 145); r++) {
     const row = rows[r] || [];
     for (let c = 0; c < Math.min(row.length, 30); c++) {
-      const txt = String(row[c] || '').toUpperCase();
+      const txt = String(row[c] || '').trim().toUpperCase();
       if (!txt) continue;
       for (const [label, m] of summaryMonthMap) {
         if (txt === label || txt.includes(`DE ${label.slice(0, 3)}`)) {
