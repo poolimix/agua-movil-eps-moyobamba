@@ -352,9 +352,9 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
 
   const handleCuadrarMatrizOficial = async () => {
     const ok = await dialogConfirm({
-      title: '⚖️ Cuadrar Ago–Nov 2026 con Matriz Oficial PNSU',
+      title: '⚖️ Cuadrar Ago–16 Dic 2026 con Matriz Oficial PNSU',
       message:
-        'Se ajustarán automáticamente los volúmenes de Agosto (12.95 m³), Setiembre (647.70 m³), Octubre (688.35 m³) y Noviembre (695.70 m³) = 2,044.70 m³ por cada uno de los 6 sectores.\n\n• Conserva TODAS las entregas con foto y firma intactas.\n• Depura sobrantes duplicados sin foto (IMP-HIST).\n• No toca Diciembre ni otros años.\n\n¿Ejecutar cuadre automático ahora?',
+        'Se ajustarán automáticamente los volúmenes de Agosto (12.95 m³), Setiembre (647.70 m³), Octubre (688.35 m³), Noviembre (695.70 m³) y 1.ª Quincena de Diciembre 01–16 Dic (361.00 m³) = 2,405.70 m³ por cada uno de los 6 sectores.\n\n• Completa los días faltantes del 01 al 16 de diciembre (ej. días 2–7) proporcionalmente por habitantes.\n• Conserva TODAS las entregas con foto y firma intactas.\n• No toca entregas del 17 de diciembre en adelante.\n\n¿Ejecutar cuadre automático ahora?',
       type: 'info',
       confirmText: 'Sí, Cuadrar Exacto',
       cancelText: 'Cancelar',
@@ -1255,7 +1255,7 @@ export default function RegularizarHistoricoModal({ isOpen, onClose, onCompleted
                           cursor: applying ? 'wait' : 'pointer',
                         }}
                       >
-                        {applying ? '⏳ Cuadrando...' : '⚖️ Cuadrar Ago–Nov (2,044.70 m³)'}
+                        {applying ? '⏳ Cuadrando...' : '⚖️ Cuadrar Ago–16 Dic (2,405.70 m³)'}
                       </button>
                       <button
                         type="button"

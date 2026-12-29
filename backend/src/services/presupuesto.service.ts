@@ -151,6 +151,31 @@ export const ensurePresupuestoSchema = async () => {
       console.warn('Aviso sincronizando presupuesto oficial EPS 2026:', syncErr);
     }
 
+    // Sincronización única de partida Gastos de personal al 16/12/2026 (S/ 38,500 -> Total Devengado S/ 142,301)
+    try {
+      const partFlag = await query(
+        `SELECT valor FROM configuracion_sistema WHERE clave = 'PRESUPUESTO_PARTIDAS_2026_16DIC_V1' LIMIT 1`
+      );
+      if (partFlag.rows.length === 0 || partFlag.rows[0].valor !== '1') {
+        await query(`
+          UPDATE presupuesto_partidas
+          SET devengado = 38500.00,
+              girado = 38500.00,
+              updated_at = CURRENT_TIMESTAMP,
+              updated_by = 'MATRIZ_16_12_2026'
+          WHERE anio = 2026
+            AND (LOWER(partida) LIKE '%gastos de personal%' OR codigo_partida = '2.3.2.1.2');
+        `);
+        await query(`
+          INSERT INTO configuracion_sistema (clave, valor, descripcion, unidad, categoria)
+          VALUES ('PRESUPUESTO_PARTIDAS_2026_16DIC_V1', '1', 'Sincronización Gastos de personal S/ 38,500 (Matriz 16/12/2026)', 'flag', 'PRESUPUESTO')
+          ON CONFLICT (clave) DO UPDATE SET valor = '1', updated_at = CURRENT_TIMESTAMP;
+        `);
+      }
+    } catch (partErr) {
+      console.warn('Aviso sincronizando partidas 16/12/2026:', partErr);
+    }
+
     // Auto-seed si la tabla de partidas está vacía (Datos oficiales Matriz Quincenal al 30/11/2026)
     const countPartidas = await query('SELECT COUNT(*) as count FROM presupuesto_partidas WHERE anio = 2026');
     if (parseInt(countPartidas.rows[0].count, 10) === 0) {
@@ -158,7 +183,7 @@ export const ensurePresupuestoSchema = async () => {
         INSERT INTO presupuesto_partidas (anio, codigo_partida, partida, unidad, cantidad, costo_unitario, programado, devengado, girado, estado)
         VALUES 
           (2026, '2.3.2.7.11', 'Alquiler de camión cisterna y equipos :', 'M3', 6777.90, 64.00, 433785.60, 0.00, 0.00, 'EN_EJECUCION'),
-          (2026, '2.3.2.1.2', 'Gastos de personal:', 'glb', 10.00, 8000.00, 80000.00, 31000.00, 31000.00, 'EN_EJECUCION'),
+          (2026, '2.3.2.1.2', 'Gastos de personal:', 'glb', 10.00, 8000.00, 80000.00, 38500.00, 38500.00, 'EN_EJECUCION'),
           (2026, '2.3.1.3.1', 'Combustible y lubricante', 'mensual', 0.00, 0.00, 0.00, 0.00, 0.00, 'NO_APLICA'),
           (2026, '2.3.1.99.1', 'Mantenimiento y reparación de Maq. y Equipo', 'glb', 0.00, 0.00, 0.00, 0.00, 0.00, 'NO_APLICA'),
           (2026, '2.3.1.99.2', 'Repuestos, accesorios e insumos químicos', 'caja', 3.00, 1500.00, 4500.00, 4200.00, 4200.00, 'EN_EJECUCION'),

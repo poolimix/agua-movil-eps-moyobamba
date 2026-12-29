@@ -2738,7 +2738,8 @@ export const aplicarRegularizacionFormatoBeneficiarios = async (req: Request, re
  */
 export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Response) => {
   try {
-    // Metas oficiales exactas de la Matriz Quincenal PNSU al 30/11/2026 (en m³)
+    // Metas oficiales exactas de la Matriz Quincenal PNSU al 16/12/2026 (en m³)
+    // Total Ago–16 Dic = 2,405.70 m³ (Ago 12.95 | Set 647.70 | Oct 688.35 | Nov 695.70 | Dic 1-16: 361.00)
     const matrizObjetivos: Record<string, Record<string, number>> = {
       '2026-08': {
         'SOL DE INDAÑE': 2.80,
@@ -2772,6 +2773,14 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
         'LOS EUCALIPTOS': 111.70,
         'BRISAS DEL MAYO': 196.50,
       },
+      '2026-12': {
+        'SOL DE INDAÑE': 96.90,
+        'SANTIAGO 8 VALLES': 86.60,
+        'SAN BORJA': 17.60,
+        'SAN LORENZO': 0.00,
+        'LOS EUCALIPTOS': 55.10,
+        'BRISAS DEL MAYO': 104.80,
+      },
     };
 
     const resumen = await withTransaction(async (client) => {
@@ -2783,13 +2792,18 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
       const defaultConductorId = progRes.rows[0]?.conductor_id || 1;
 
       const bensRes = await client.query(
-        `SELECT id, COALESCE(sector_aahh, sector, '') as sector FROM beneficiarios ORDER BY id ASC`
+        `SELECT id, COALESCE(sector_aahh, sector, '') as sector, GREATEST(COALESCE(num_miembros, 1), 1) as num_miembros FROM beneficiarios ORDER BY id ASC`
       );
       const repBenBySector = new Map<string, number>();
+      const allBensBySector = new Map<string, Array<{ id: number; miembros: number }>>();
       let fallbackBenId: number | null = bensRes.rows[0]?.id || null;
       for (const b of bensRes.rows) {
         const key = normalizarSectorFormato(b.sector);
         if (key && !repBenBySector.has(key)) repBenBySector.set(key, b.id);
+        if (key) {
+          if (!allBensBySector.has(key)) allBensBySector.set(key, []);
+          allBensBySector.get(key)!.push({ id: b.id, miembros: parseInt(String(b.num_miembros), 10) || 1 });
+        }
       }
 
       const batchLoteId = `IMP-HIST-CUADRE-${Date.now()}`;
@@ -2799,24 +2813,37 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
       let totalInsertados = 0;
 
       for (const [ym, sectoresObj] of Object.entries(matrizObjetivos)) {
+        // Para 2026-12 solo conciliamos la 1.ª quincena (01 al 16 de diciembre) sin tocar entregas del 17 en adelante
+        const isDicQuincena = ym === '2026-12';
+        const fechaFilterSql = isDicQuincena
+          ? `COALESCE(
+               NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''),
+               TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')
+             ) BETWEEN '2026-12-01' AND '2026-12-16'`
+          : `COALESCE(
+               NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''),
+               TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')
+             ) LIKE $1 || '%'`;
+
         const rowsRes = await client.query(
           `SELECT
              e.id,
              e.litros_entregados,
              e.lote_deposito_id,
              e.foto_url,
+             COALESCE(
+               NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''),
+               TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')
+             ) as fecha_dia,
              COALESCE(b.sector_aahh, b.sector, '') as sector_raw
            FROM entregas_agua e
            LEFT JOIN beneficiarios b ON e.beneficiario_id = b.id
-           WHERE COALESCE(
-             NULLIF(SUBSTRING(COALESCE(e.fecha_asignada::text, '') FROM 1 FOR 10), ''),
-             TO_CHAR(e.fecha_hora, 'YYYY-MM-DD')
-           ) LIKE $1 || '%'
+           WHERE ${fechaFilterSql}
            ORDER BY e.id ASC`,
-          [ym]
+          isDicQuincena ? [] : [ym]
         );
 
-        const bySector = new Map<string, Array<{ id: number; litros: number; lote: string; tieneFoto: boolean }>>();
+        const bySector = new Map<string, Array<{ id: number; litros: number; lote: string; tieneFoto: boolean; fechaDia: string }>>();
         let antesMesLts = 0;
         for (const r of rowsRes.rows) {
           const secKey = normalizarSectorFormato(r.sector_raw) || 'OTROS';
@@ -2828,6 +2855,7 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
             litros: lts,
             lote: String(r.lote_deposito_id || ''),
             tieneFoto: Boolean(r.foto_url && String(r.foto_url).trim() !== ''),
+            fechaDia: String(r.fecha_dia || '').slice(0, 10),
           });
         }
 
@@ -2886,6 +2914,84 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
               totalEliminadosDup += ids.length;
               items = nonImp;
               currentLts = nonImpSum;
+            }
+          }
+
+          // Si es 2026-12 (01 al 16 Dic) y faltan litros y existen días sin entregas (ej. 02..07 Dic),
+          // completar primero los días faltantes proporcionalmente por beneficiario (50 L/hab) sin alterar entregas previas
+          if (isDicQuincena && targetLts > currentLts + 1) {
+            const existingDays = new Set(items.map((x) => x.fechaDia));
+            const missingDays: string[] = [];
+            for (let d = 1; d <= 16; d++) {
+              const fIso = `2026-12-${String(d).padStart(2, '0')}`;
+              if (!existingDays.has(fIso)) missingDays.push(fIso);
+            }
+            const sectorBens = allBensBySector.get(secKey) || [];
+            if (missingDays.length > 0 && sectorBens.length > 0) {
+              const deficitLts = Math.round(targetLts - currentLts);
+              const totalPesoBen = sectorBens.reduce((s, b) => s + b.miembros, 0) || sectorBens.length;
+              let assignedDeficit = 0;
+              for (let di = 0; di < missingDays.length; di++) {
+                const fIso = missingDays[di];
+                const isLastDay = di === missingDays.length - 1;
+                const dayTargetLts = isLastDay
+                  ? Math.max(0, deficitLts - assignedDeficit)
+                  : Math.round(deficitLts / missingDays.length);
+                if (dayTargetLts <= 0) continue;
+                assignedDeficit += dayTargetLts;
+
+                const hhmmss = generarHoraSectorRegularizado(fIso, secKey, di, missingDays.length);
+                const [hh, mm] = hhmmss.split(':').map((x) => parseInt(x, 10));
+                const baseMin = hh * 60 + mm;
+
+                let dayRunning = 0;
+                for (let bi = 0; bi < sectorBens.length; bi++) {
+                  const ben = sectorBens[bi];
+                  const isLastBen = bi === sectorBens.length - 1;
+                  const benLts = isLastBen
+                    ? Math.max(0, dayTargetLts - dayRunning)
+                    : Math.max(0, Math.round((dayTargetLts * ben.miembros) / totalPesoBen));
+                  dayRunning += benLts;
+                  if (benLts <= 0) continue;
+
+                  const totalMin = Math.min(17 * 60, baseMin + (bi % 45));
+                  const tsStr = `${fIso} ${String(Math.floor(totalMin / 60)).padStart(2, '0')}:${String(totalMin % 60).padStart(2, '0')}:00`;
+                  const localId = `imp-dic16-${fIso}-${ben.id}`;
+                  const insRes = await client.query(
+                    `INSERT INTO entregas_agua (
+                      local_id, lote_deposito_id, beneficiario_id, programacion_id, cisterna_id, conductor_id,
+                      cuota_programada, litros_entregados, saldo_pendiente, estado_entrega,
+                      observaciones_entrega, fecha_captura, fecha_hora, fecha_asignada, dia_entrega, sincronizado
+                    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,'COMPLETA',$9,$10::timestamp,$10::timestamp,$11,'Regularización',1)
+                    ON CONFLICT (local_id) DO NOTHING
+                    RETURNING id`,
+                    [
+                      localId,
+                      batchLoteId,
+                      ben.id,
+                      defaultProgId,
+                      defaultCisternaId,
+                      defaultConductorId,
+                      benLts,
+                      benLts,
+                      `Completado Matriz 16/12/2026 (${secKey})`,
+                      tsStr,
+                      fIso,
+                    ]
+                  );
+                  if (insRes.rows.length > 0) {
+                    items.push({
+                      id: insRes.rows[0].id,
+                      litros: benLts,
+                      lote: batchLoteId,
+                      tieneFoto: false,
+                      fechaDia: fIso,
+                    });
+                    currentLts += benLts;
+                    totalInsertados++;
+                  }
+                }
+              }
             }
           }
 
@@ -2956,13 +3062,10 @@ export const cuadrarEntregasConMatrizOficial = async (_req: Request, res: Respon
         // Verificación final del total real del mes en BD (elimina cualquier sobrante imp-cuadre sin foto si excede el objetivo)
         const totalRealMesRes = await client.query(
           `SELECT id, litros_entregados, lote_deposito_id, foto_url
-           FROM entregas_agua
-           WHERE COALESCE(
-             NULLIF(SUBSTRING(COALESCE(fecha_asignada::text, '') FROM 1 FOR 10), ''),
-             TO_CHAR(fecha_hora, 'YYYY-MM-DD')
-           ) LIKE $1 || '%'
+           FROM entregas_agua e
+           WHERE ${fechaFilterSql}
            ORDER BY id DESC`,
-          [ym]
+          isDicQuincena ? [] : [ym]
         );
         let totalRealLts = Math.round(
           totalRealMesRes.rows.reduce((s: number, r: any) => s + (parseFloat(r.litros_entregados) || 0), 0)
